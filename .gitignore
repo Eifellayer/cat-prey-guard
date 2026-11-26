@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Cat Prey Guard ---
+# Bild- und Videodaten (können Seriennummern enthalten)
+data/
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.h264
+!docs/**/*.png
+!hardware/**/*.png
+# Zugangsdaten
+secrets.yaml
+# Modellgewichte nur nach Lizenzprüfung, nicht direkt einchecken
+*.h5
+*.tflite
+*.onnx
+*.pt
