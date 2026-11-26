@@ -1,0 +1,10 @@
+# Arbeitsregeln für dieses Repository
+
+- Sprache: immer Deutsch, auch in Commits, Kommentaren und Zwischenmeldungen.
+- Öffentliche Texte (README, Changelog, Commits, Code-Kommentare) bleiben allgemein: keine Personennamen, Zitate, Uhrzeiten oder Gerätenamen.
+- Keine Rohbilder mit Seriennummern einchecken. Bilddaten gehören nach `data/`, das per `.gitignore` ausgeschlossen ist.
+- Keine Zugangsdaten, Tokens oder Passwörter im Repository. Konfiguration über `.env` oder `secrets.yaml` (beide ignoriert).
+- Lizenzprüfung vor jeder Übernahme fremden Codes oder fremder Modelle, Eintrag in `docs/fremdquellen.md`. Kein GPL-Code in MIT-Teile.
+- Sicherheit der Katzen vor Beuteerkennung: Ausgang immer möglich, keine Verriegelung während des Durchgangs.
+- Neue Funktionen zuerst im Schattenmodus (beobachten und protokollieren, nicht sperren), außer es wird ausdrücklich anders verlangt.
+- Releases bündeln; nur kritische Fehler („gar nichts geht mehr“) einzeln veröffentlichen.
