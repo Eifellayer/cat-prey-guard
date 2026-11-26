@@ -2,14 +2,37 @@
 
 Jede übernommene Quelle (Code, Modellgewichte, Datensätze) bekommt hier einen geprüften Lizenzvermerk, **bevor** sie ins Repository kommt.
 
-Regel: Code unter GPL darf nicht in die MIT-lizenzierten Teile dieses Projekts übernommen werden.
+Stand der Prüfung: 2026-11-26. Noch nichts übernommen.
 
-| Quelle | Art | Lizenz | Geprüft | Verwendung |
-| --- | --- | --- | --- | --- |
-| [Cat_Prey_Analyzer](https://github.com/niciBume/Cat_Prey_Analyzer) | Code, Modelle | MIT (Code); Lizenz der Gewichte offen | nein | Referenz |
-| [BalrogCatPreyAnalyzer](https://codeberg.org/dieriver/BalrogCatPreyAnalyzer) | Code | offen | nein | Referenz |
-| [meowpass](https://github.com/hb9ezs/meowpass) | Firmware (ESPHome) | GPL-3.0 | nein | nur Referenz, keine Übernahme |
-| [Catflap-Monitor-for-SureFlap---FDX-B](https://github.com/Myriameter/Catflap-Monitor-for-SureFlap---FDX-B) | Firmware, Schaltung | GPL-3.0 | nein | nur Referenz, keine Übernahme in MIT-Teile |
-| [catflap-prey-detector](https://github.com/fl2o/catflap-prey-detector) | Code | Apache-2.0 | nein | Referenz |
+## Grundsätze
 
-Noch nichts übernommen.
+- Dieses Projekt steht unter MIT. Übernommen werden nur Quellen mit verträglicher Lizenz (MIT, BSD, Apache 2.0, CC BY für Daten).
+- Kein GPL- oder AGPL-Code in MIT-Teile.
+- GPL-Firmware darf als **eigenständiges Programm** auf eigener Hardware laufen und nur über offene Schnittstellen (z. B. MQTT) angebunden werden. Sie wird dann unverändert bezogen und nicht in dieses Repository kopiert.
+- Modellgewichte haben eigene Lizenzen, unabhängig vom Code, der sie lädt. Sie werden einzeln geprüft.
+
+## Code
+
+| Quelle | Lizenz | Bewertung |
+| --- | --- | --- |
+| [Cat_Prey_Analyzer](https://github.com/niciBume/Cat_Prey_Analyzer) | MIT | übernehmbar, mit Copyright-Vermerk |
+| [BalrogCatPreyAnalyzer](https://github.com/dieriver/BalrogCatPreyAnalyzer) | MIT | übernehmbar, mit Copyright-Vermerk |
+| [catflap-prey-detector](https://github.com/fl2o/catflap-prey-detector) | Apache 2.0 | Code übernehmbar mit NOTICE-Hinweis; nutzt aber YOLO11 (siehe unten) |
+| [meowpass](https://github.com/hb9ezs/meowpass) | GPL-3.0 | keine Übernahme, nur Referenz |
+| [Catflap-Monitor-for-SureFlap---FDX-B](https://github.com/Myriameter/Catflap-Monitor-for-SureFlap---FDX-B) | GPL-3.0 | keine Übernahme; Betrieb als eigenständige Firmware mit MQTT-Anbindung möglich |
+
+## Modelle
+
+| Modell | Lizenz | Bewertung |
+| --- | --- | --- |
+| SSD MobileNetV2 (COCO), TensorFlow Model Zoo | Apache 2.0 | nutzbar |
+| VGG16 ImageNet-Gewichte (Basis der Beute-Klassifikation in Cat_Prey_Analyzer) | Creative Commons Attribution (Oxford VGG), noch zu bestätigen | nutzbar mit Namensnennung, falls bestätigt |
+| Eigene .h5-Modelle aus Cat_Prey_Analyzer | keine eigene Angabe, liegen im MIT-Repository | vorerst als MIT behandeln; vor Übernahme beim Autor nachfragen oder selbst neu trainieren |
+| Ultralytics YOLO11 / YOLO26 | AGPL-3.0, auch für selbst trainierte Modelle | **nicht verwenden**: würde das ganze Projekt unter AGPL zwingen |
+
+## Datensätze
+
+| Datensatz | Lizenz | Bewertung |
+| --- | --- | --- |
+| [Cat door prey detection](https://universe.roboflow.com/my-workspace-q14y5/cat-door-prey-detection) (Roboflow Universe) | CC BY 4.0 | nutzbar mit Namensnennung |
+| Weitere Roboflow-Datensätze zu Katze mit Beute | meist CC BY 4.0 | einzeln prüfen |
