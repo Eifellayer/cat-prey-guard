@@ -53,7 +53,7 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
   <select id="kamera"></select>
   <label>Katzen-Schwelle <b id="ks_w"></b></label><input type="range" id="ks" min="0.1" max="0.95" step="0.05">
   <label>Beute-Schwelle <b id="bs_w"></b></label><input type="range" id="bs" min="0.1" max="0.95" step="0.05">
-  <label>Bewegungsschwelle <b id="bw_w"></b> <span class="hinweis">(höher = seltener rechnen)</span></label><input type="range" id="bw" min="0" max="30" step="0.5">
+  <label>Bewegungsschwelle <b id="bw_w"></b> <span class="hinweis">(höher = seltener rechnen)</span></label><input type="range" id="bw" min="0" max="20" step="0.5">
   <p><button id="speichern">Speichern</button> <span class="hinweis" id="gespeichert"></span></p>
   <h2 style="margin-top:14px">Leeres Bild</h2>
   <div class="hinweis">Gerade keine Katze im Bild? Dann merken. Bilder, die dem sehr ähneln, gelten als leer.
