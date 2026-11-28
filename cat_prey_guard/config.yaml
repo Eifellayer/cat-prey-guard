@@ -1,5 +1,5 @@
 name: Cat Prey Guard
-version: "0.3.2"
+version: "0.4.0"
 slug: cat_prey_guard
 description: "Beuteerkennung an der Katzenklappe, lokal (Schattenmodus)"
 url: https://github.com/Eifellayer/cat-prey-guard
@@ -24,7 +24,7 @@ options:
   nur_schluesselbilder: true
   kamera_entitaet: ""
   intervall_sekunden: 2
-  bewegungsschwelle: 4.0
+  bewegungsschwelle: 1.5
   katzen_schwelle: 0.65
   beute_schwelle: 0.6
   rechenkerne: 1

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Bewegungserkennung neu: gezählt wird der Anteil örtlich veränderter Bildpunkte. Wird das ganze Bild heller oder dunkler, zählt das nicht mehr als Bewegung.
+- Wechsel der Kamera zwischen Farb- und Infrarotbild wird erkannt und für einige Sekunden ignoriert.
+- Sammelmodus speichert keine Bilder mehr, die praktisch dem leeren Bild entsprechen.
+- Archivabruf: einzelne gespeicherte Bilder oder ein Kontaktbogen lassen sich als Bild abrufen.
+
 ## 0.3.2
 
 - Bilder mit rückwärts springenden Zeitstempeln werden verworfen statt die Verbindung abzubrechen.

@@ -19,7 +19,7 @@ configuration:
     description: Wie oft ein Standbild geholt wird. Gerechnet wird nur bei Bewegung.
   bewegungsschwelle:
     name: Bewegungsschwelle
-    description: Mindeständerung im Bild, ab der analysiert wird. Höher = weniger Rechenlast.
+    description: Anteil des Bildes in Prozent, der sich ändern muss. Höher = unempfindlicher. Reine Helligkeitswechsel zählen nicht.
   katzen_schwelle:
     name: Katzen-Schwelle
     description: Ab dieser Wahrscheinlichkeit gilt eine Katze als erkannt.

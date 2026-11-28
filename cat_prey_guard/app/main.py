@@ -37,7 +37,7 @@ STANDARD = {
     "ausschnitt": "",
     "hintergrund_schwelle": 0.93,
     "intervall_sekunden": 2.0,
-    "bewegungsschwelle": 4.0,
+    "bewegungsschwelle": 1.5,
     "katzen_schwelle": 0.65,
     "beute_schwelle": 0.6,
     "rechenkerne": 1,
@@ -50,6 +50,8 @@ STANDARD = {
 HERZSCHLAG_S = 60
 HINTERGRUND = Path("/data/hintergrund.npy")
 HINTERGRUND_MAX = 30
+# Im Sammelmodus Bilder weglassen, die praktisch dem leeren Bild entsprechen.
+SAMMELN_MAX_AEHNLICHKEIT = 0.98
 # Automatisch lernen: Bild so lange ruhig, und höchstens so oft.
 RUHE_FUER_LERNEN_S = 60
 LERNEN_ABSTAND_S = 300
@@ -103,6 +105,8 @@ class Zustand:
         self.letzter_status_gesendet = None
         self.letztes_speichern = 0.0
         self.letzte_bewegung = time.monotonic()
+        self.grau = None
+        self.umschalt_bis = 0.0
 
     def als_dict(self):
         with self.lock:
@@ -121,6 +125,47 @@ class Zustand:
                 "quelle": quelle_info(),
                 "hintergrund_bilder": len(H.liste),
             }
+
+
+ARCHIV = {"dateien": []}
+
+
+def archiv_dateien(ordner, offset, anzahl):
+    wurzel = MEDIEN.resolve()
+    basis = (MEDIEN / (ordner or "")).resolve()
+    if basis != wurzel and wurzel not in basis.parents:
+        return []
+    alle = sorted(basis.rglob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return alle[offset:offset + anzahl]
+
+
+def archiv_bild():
+    """Ein Bild oder ein Kontaktbogen (bis 3 Spalten) der gewählten Archivbilder als JPEG."""
+    from PIL import ImageDraw
+    dateien = [p for p in ARCHIV["dateien"] if p.exists()]
+    if not dateien:
+        return None
+    if len(dateien) == 1:
+        return dateien[0].read_bytes()
+    spalten = 2 if len(dateien) <= 4 else 3
+    b, h = 426, 240
+    zeilen = (len(dateien) + spalten - 1) // spalten
+    bogen = Image.new("RGB", (spalten * b, zeilen * h), (0, 0, 0))
+    stift = ImageDraw.Draw(bogen)
+    for i, p in enumerate(dateien):
+        try:
+            bild = Image.open(p).convert("RGB")
+        except OSError:
+            continue
+        bild.thumbnail((b, h))
+        x, y = (i % spalten) * b, (i // spalten) * h
+        bogen.paste(bild, (x, y))
+        text = f"{i + 1}: {p.stem[:6]} {p.stem[11:]}"
+        stift.rectangle((x, y, x + 8 + 6 * len(text), y + 14), fill=(0, 0, 0))
+        stift.text((x + 3, y + 1), text, fill=(255, 255, 0))
+    puffer = io.BytesIO()
+    bogen.save(puffer, "JPEG", quality=85)
+    return puffer.getvalue()
 
 
 Z = Zustand()
@@ -199,10 +244,30 @@ def bild_holen(cfg, letzte_zeit):
     return ha.kamerabild(cfg["kamera_entitaet"]), time.monotonic()
 
 
+# Ab dieser Helligkeitsänderung (0–255) gilt ein Bildpunkt als verändert.
+PUNKT_SCHWELLE = 18
+# Nach einem Wechsel zwischen Farb- und Infrarotbild so lange keine Bewegung werten.
+UMSCHALT_PAUSE_S = 8
+
+
 def bewegung(vorher, jetzt):
+    """Anteil veränderter Bildpunkte in Prozent.
+
+    Die mittlere Helligkeit wird vorher abgezogen: Wird das ganze Bild heller oder dunkler
+    (Belichtung, Infrarotlicht), zählt das nicht als Bewegung. Nur örtliche Änderungen zählen.
+    """
     if vorher is None:
         return 100.0
-    return float(np.mean(np.abs(vorher.astype(np.int16) - jetzt.astype(np.int16))))
+    a = vorher.astype(np.float32)
+    b = jetzt.astype(np.float32)
+    d = np.abs((b - b.mean()) - (a - a.mean()))
+    return float(np.mean(d > PUNKT_SCHWELLE) * 100.0)
+
+
+def ist_grau(bild):
+    """True bei Infrarot-/Schwarzweißbild (kaum Farbunterschied zwischen den Kanälen)."""
+    x = np.asarray(bild.convert("RGB").resize((32, 24)), dtype=np.int16)
+    return float(np.mean(x.max(axis=2) - x.min(axis=2))) < 6.0
 
 
 def mini(bild):
@@ -292,6 +357,13 @@ def schleife():
                 Z.letztes_bild = roh
                 Z.fehler = None
             jetzt0 = time.monotonic()
+            grau = ist_grau(bild)
+            if Z.grau is not None and grau != Z.grau:
+                Z.umschalt_bis = jetzt0 + UMSCHALT_PAUSE_S
+                print("Kamera hat zwischen Farbe und Infrarot umgeschaltet, Bewegung wird kurz ignoriert", flush=True)
+            Z.grau = grau
+            if jetzt0 < Z.umschalt_bis:
+                diff = 0.0
             if diff >= cfg["bewegungsschwelle"]:
                 Z.letzte_bewegung = jetzt0
             ruhig = jetzt0 - Z.letzte_bewegung
@@ -319,7 +391,8 @@ def schleife():
                 if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 3):
                     bildpfad = speichern(roh, ergebnis, status, cfg)
                     Z.letztes_speichern = jetzt
-                elif cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 1.5:
+                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 1.5
+                      and (ergebnis.get("hintergrund_aehnlichkeit") or 0) < SAMMELN_MAX_AEHNLICHKEIT):
                     # Sammelmodus: jede Bewegung festhalten, auch wenn keine Katze erkannt wurde.
                     # Daraus entstehen später die Trainingsbilder.
                     bildpfad = speichern(roh, ergebnis, "Bewegung", cfg,
@@ -404,6 +477,9 @@ class Handler(BaseHTTPRequestHandler):
             puffer = io.BytesIO()
             bild.save(puffer, "JPEG", quality=80)
             return self._senden(200, {"jpeg_b64": base64.b64encode(puffer.getvalue()).decode()})
+        if pfad == "/archiv.jpg":
+            roh = archiv_bild()
+            return self._senden(200, roh, "image/jpeg") if roh else self._senden(404, {"fehler": "nichts gewählt"})
         if pfad == "/api/ereignisse":
             liste = []
             for j in sorted(MEDIEN.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
@@ -444,6 +520,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._senden(200, {"status": status, "dauer_ms": dauer, **ergebnis})
             except Exception as exc:  # noqa: BLE001
                 return self._senden(400, {"fehler": f"{type(exc).__name__}: {exc}"})
+        if pfad == "/api/archiv":
+            try:
+                w = json.loads(daten or b"{}")
+            except ValueError:
+                return self._senden(400, {"fehler": "ungültig"})
+            dateien = archiv_dateien(str(w.get("ordner", "")), int(w.get("offset", 0)), min(int(w.get("anzahl", 9)), 12))
+            ARCHIV["dateien"] = dateien
+            liste = []
+            for i, p in enumerate(dateien):
+                try:
+                    d = json.loads(p.with_suffix(".json").read_text())
+                except (OSError, ValueError):
+                    d = {}
+                liste.append({"nr": i + 1, "bild": str(p.relative_to(MEDIEN)), "katze": d.get("katze"), "beute": d.get("beute"),
+                              "aehnlichkeit": d.get("hintergrund_aehnlichkeit"), "bewegung": d.get("bewegung")})
+            gesamt = len(list((MEDIEN / str(w.get("ordner", ""))).rglob("*.jpg"))) if dateien else 0
+            return self._senden(200, {"gesamt": gesamt, "bilder": liste})
         if pfad == "/api/hintergrund":
             with Z.lock:
                 roh = Z.letztes_bild
