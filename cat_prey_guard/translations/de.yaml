@@ -1,0 +1,25 @@
+configuration:
+  kamera_entitaet:
+    name: Kamera
+    description: Kamera-Entität aus Home Assistant, z. B. camera.xyz. Kann auch auf der Testseite gewählt werden.
+  intervall_sekunden:
+    name: Abfrageintervall (Sekunden)
+    description: Wie oft ein Standbild geholt wird. Gerechnet wird nur bei Bewegung.
+  bewegungsschwelle:
+    name: Bewegungsschwelle
+    description: Mindeständerung im Bild, ab der analysiert wird. Höher = weniger Rechenlast.
+  katzen_schwelle:
+    name: Katzen-Schwelle
+    description: Ab dieser Wahrscheinlichkeit gilt eine Katze als erkannt.
+  beute_schwelle:
+    name: Beute-Schwelle
+    description: Ab dieser Wahrscheinlichkeit gilt Beute als erkannt.
+  rechenkerne:
+    name: Rechenkerne
+    description: Wie viele CPU-Kerne die Erkennung nutzen darf. 1 schont Home Assistant am meisten.
+  bilder_speichern:
+    name: Bilder speichern
+    description: Erkennungen als Bild unter Medien/cat_prey_guard ablegen.
+  max_bilder:
+    name: Maximale Bildanzahl
+    description: Ältere Bilder werden automatisch gelöscht.

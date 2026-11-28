@@ -2,7 +2,7 @@
 
 Jede übernommene Quelle (Code, Modellgewichte, Datensätze) bekommt hier einen geprüften Lizenzvermerk, **bevor** sie ins Repository kommt.
 
-Stand der Prüfung: 2026-11-26. Noch nichts übernommen.
+Stand der Prüfung: 2026-11-28.
 
 ## Grundsätze
 
@@ -29,6 +29,15 @@ Stand der Prüfung: 2026-11-26. Noch nichts übernommen.
 | VGG16 ImageNet-Gewichte (Basis der Beute-Klassifikation in Cat_Prey_Analyzer) | Creative Commons Attribution (Oxford VGG), noch zu bestätigen | nutzbar mit Namensnennung, falls bestätigt |
 | Eigene .h5-Modelle aus Cat_Prey_Analyzer | keine eigene Angabe, liegen im MIT-Repository | vorerst als MIT behandeln; vor Übernahme beim Autor nachfragen oder selbst neu trainieren |
 | Ultralytics YOLO11 / YOLO26 | AGPL-3.0, auch für selbst trainierte Modelle | **nicht verwenden**: würde das ganze Projekt unter AGPL zwingen |
+
+## In Version 0.1.0 verwendet
+
+| Quelle | Art | Lizenz | Verwendung |
+| --- | --- | --- | --- |
+| [OpenCLIP](https://github.com/mlfoundations/open_clip) | Bibliothek | MIT | Bild-Text-Erkennung |
+| CLIP ViT-B-32, Gewichte `laion2b_s34b_b79k` (LAION) | Modellgewichte | MIT | werden beim ersten Start heruntergeladen, nicht im Repository |
+| [PyTorch](https://github.com/pytorch/pytorch) / torchvision | Bibliothek | BSD-3-Clause | Laufzeit |
+| Pillow, NumPy | Bibliothek | MIT-CMU bzw. BSD-3-Clause | Bildverarbeitung |
 
 ## Datensätze
 

@@ -1,0 +1,37 @@
+name: Cat Prey Guard
+version: "0.1.0"
+slug: cat_prey_guard
+description: "Beuteerkennung an der Katzenklappe, lokal (Schattenmodus)"
+url: https://github.com/Eifellayer/cat-prey-guard
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+init: false
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:cat
+panel_title: Katzenklappe
+map:
+  - type: media
+    read_only: false
+options:
+  kamera_entitaet: ""
+  intervall_sekunden: 2
+  bewegungsschwelle: 4.0
+  katzen_schwelle: 0.5
+  beute_schwelle: 0.6
+  rechenkerne: 1
+  bilder_speichern: true
+  max_bilder: 500
+schema:
+  kamera_entitaet: str
+  intervall_sekunden: float(0.5,60)
+  bewegungsschwelle: float(0,100)
+  katzen_schwelle: float(0,1)
+  beute_schwelle: float(0,1)
+  rechenkerne: int(1,4)
+  bilder_speichern: bool
+  max_bilder: int(10,10000)
