@@ -310,8 +310,20 @@ class Handler(BaseHTTPRequestHandler):
         return self._senden(404, {"fehler": "unbekannt"})
 
 
+def speicher_info():
+    """Freier Arbeitsspeicher in MB (für die Fehlersuche bei Abstürzen)."""
+    try:
+        werte = dict(z.split(":", 1) for z in Path("/proc/meminfo").read_text().splitlines())
+        return {k: int(werte[k].split()[0]) // 1024 for k in ("MemTotal", "MemAvailable")}
+    except (OSError, KeyError, ValueError):
+        return {}
+
+
 def main():
     global D
+    import faulthandler
+    faulthandler.enable()
+    print("Arbeitsspeicher (MB):", speicher_info())
     try:
         os.nice(10)  # Home Assistant hat Vorrang.
     except OSError:

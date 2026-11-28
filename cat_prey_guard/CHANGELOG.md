@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Ausführlichere Startmeldungen und Speicheranzeige zur Fehlersuche.
+
 ## 0.1.0
 
 - Erste Version im Schattenmodus: Katzen- und Beuteerkennung aus einem Kamerabild von Home Assistant.
