@@ -388,10 +388,10 @@ def schleife():
                 bildpfad = None
                 jetzt = time.monotonic()
                 geaendert = status != Z.letzter_status_gesendet
-                if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 0.6):
+                if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 0.2):
                     bildpfad = speichern(roh, ergebnis, status, cfg)
                     Z.letztes_speichern = jetzt
-                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 0.6
+                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 0.2
                       and (ergebnis.get("hintergrund_aehnlichkeit") or 0) < SAMMELN_MAX_AEHNLICHKEIT):
                     # Sammelmodus: jede Bewegung festhalten, auch wenn keine Katze erkannt wurde.
                     # Daraus entstehen später die Trainingsbilder.
