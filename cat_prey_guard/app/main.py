@@ -32,7 +32,7 @@ STANDARD = {
     "rtsp_url": "",
     "rtsp_benutzer": "admin",
     "rtsp_passwort": "",
-    "nur_schluesselbilder": True,
+    "bilder_pro_sekunde": 3.0,
     "kamera_entitaet": "",
     "ausschnitt": "",
     "hintergrund_schwelle": 0.93,
@@ -233,7 +233,7 @@ def ausschnitt(bild, text):
 def bild_holen(cfg, letzte_zeit):
     """Liefert (jpeg_bytes, zeitstempel) oder (None, letzte_zeit), wenn es nichts Neues gibt."""
     if cfg["rtsp_url"]:
-        Q.sicherstellen(cfg["rtsp_url"], cfg["rtsp_benutzer"], cfg["rtsp_passwort"], cfg["nur_schluesselbilder"])
+        Q.sicherstellen(cfg["rtsp_url"], cfg["rtsp_benutzer"], cfg["rtsp_passwort"], cfg["bilder_pro_sekunde"])
         roh, zeit = Q.neuestes()
         if roh is None or zeit == letzte_zeit:
             return None, letzte_zeit
@@ -388,10 +388,10 @@ def schleife():
                 bildpfad = None
                 jetzt = time.monotonic()
                 geaendert = status != Z.letzter_status_gesendet
-                if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 3):
+                if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 0.6):
                     bildpfad = speichern(roh, ergebnis, status, cfg)
                     Z.letztes_speichern = jetzt
-                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 1.5
+                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 0.6
                       and (ergebnis.get("hintergrund_aehnlichkeit") or 0) < SAMMELN_MAX_AEHNLICHKEIT):
                     # Sammelmodus: jede Bewegung festhalten, auch wenn keine Katze erkannt wurde.
                     # Daraus entstehen später die Trainingsbilder.

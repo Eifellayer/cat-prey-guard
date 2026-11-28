@@ -8,9 +8,12 @@ configuration:
   rtsp_passwort:
     name: RTSP-Passwort
     description: Bei EZVIZ der Verifizierungscode vom Aufkleber.
+  bilder_pro_sekunde:
+    name: Bilder pro Sekunde
+    description: Wie viele Bilder pro Sekunde aus dem Kamerastrom geholt werden (Standard 3). 0 = nur Schlüsselbilder, sehr sparsam, aber nur alle paar Sekunden ein Bild.
   nur_schluesselbilder:
-    name: Nur Schlüsselbilder auswerten
-    description: Spart sehr viel Rechenzeit (meist ein Bild alle 1–4 Sekunden). Ausschalten nur, wenn Katzen zu schnell durchlaufen.
+    name: (veraltet)
+    description: Wird nicht mehr verwendet, siehe Bilder pro Sekunde.
   kamera_entitaet:
     name: Kamera
     description: Nur nötig, wenn keine RTSP-Adresse gesetzt ist. Holt Standbilder über Home Assistant.
