@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Fehlalarme ohne Katze behoben: „Katze?“ und „Beute?“ sind jetzt zwei getrennte Ja/Nein-Fragen statt einer Abstimmung über alle Klassen.
+- Leeres Bild merken (Knopf) und automatisch lernen, wenn sich eine Minute nichts bewegt. Bilder, die dem leeren Bild sehr ähneln, gelten als „keine Katze“.
+- Bildausschnitt: Auf der Testseite einen Rahmen um die Klappe ziehen; nur dieser Bereich wird ausgewertet (genauer und sparsamer).
+- Sammelmodus: Jedes Bild mit Bewegung wird gespeichert (Ordner „bewegung“), als Grundlage für eigenes Training.
+
 ## 0.2.0
 
 - Kamera direkt per RTSP mit genau einer dauerhaften Verbindung, statt für jedes Bild neu anzufragen. Schont Kameras mit wenigen erlaubten Verbindungen.

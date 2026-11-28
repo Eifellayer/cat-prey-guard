@@ -142,30 +142,56 @@ class Detector:
             self.fehler = f"{type(exc).__name__}: {exc}"
             raise
 
-    def analysieren(self, bild):
-        """bild: PIL.Image. Gibt Wahrscheinlichkeiten je Klasse und die Rechenzeit zurück."""
+    def merkmal(self, bild):
+        """Bildmerkmal (normierter Vektor) – auch für den Vergleich mit dem leeren Hintergrund."""
         if not self.bereit:
             raise RuntimeError("Modell noch nicht geladen")
-        start = time.monotonic()
         x = vorverarbeiten(bild)
         with self._lock:
             v = _ausgabe(self._bild, self._bild.run(None, {"pixel_values": x}), "image_embeds")[0]
-        v = v / np.linalg.norm(v)
+        return (v / np.linalg.norm(v)).astype(np.float32)
+
+    def analysieren(self, bild, hintergrund=None):
+        """bild: PIL.Image. hintergrund: Liste von Merkmalen leerer Bilder (oder None).
+
+        Gibt (Ergebnis, Rechenzeit in ms, Bildmerkmal) zurück.
+        """
+        start = time.monotonic()
+        v = self.merkmal(bild)
         logits = 100.0 * (self._textmerkmale @ v)
-        e = np.exp(logits - logits.max())
-        werte = (e / e.sum()).tolist()
-        dauer_ms = int((time.monotonic() - start) * 1000)
-        return auswerten(dict(zip(self._namen, werte))), dauer_ms
+        p = dict(zip(self._namen, _softmax(logits).tolist()))
+        l = dict(zip(self._namen, logits.tolist()))
+        aehnlichkeit = None
+        if hintergrund is not None and len(hintergrund):
+            aehnlichkeit = float(np.max(np.stack(hintergrund) @ v))
+        ergebnis = auswerten(p, l, aehnlichkeit)
+        return ergebnis, int((time.monotonic() - start) * 1000), v
 
 
-def auswerten(p):
-    """Fasst die Klassen zusammen. Schwellen werden in main.py angewendet."""
-    katze = p["katze"] + p["katze_maus"] + p["katze_vogel"]
-    beute = p["katze_maus"] + p["katze_vogel"]
+def _softmax(x):
+    e = np.exp(np.asarray(x, dtype=np.float64) - np.max(x))
+    return e / e.sum()
+
+
+def auswerten(p, logits=None, aehnlichkeit=None):
+    """Zwei getrennte Ja/Nein-Fragen statt einer Abstimmung über alle Klassen.
+
+    Früher wurden die drei Katzenklassen addiert. Bei leeren Bildern verteilt sich die
+    Wahrscheinlichkeit aber gleichmäßig, und drei von sechs Klassen sind „Katze“ –
+    so entstand ohne Katze schnell „Katze mit Beute“.
+    1. Katze? bestes Katzen-Merkmal gegen bestes Nicht-Katzen-Merkmal.
+    2. Beute? nur wenn Katze: „Katze“ gegen „Katze mit Maus/Vogel“.
+    """
+    if logits is None:  # Abwärtskompatibel (Tests): aus Wahrscheinlichkeiten ableiten
+        logits = {k: float(np.log(max(v, 1e-9))) for k, v in p.items()}
+    katze_l = max(logits["katze"], logits["katze_maus"], logits["katze_vogel"])
+    nicht_l = max(logits["leer"], logits["anderes_tier"], logits["mensch"])
+    katze = float(_softmax([katze_l, nicht_l])[0])
+    beute = float(_softmax([logits["katze"], max(logits["katze_maus"], logits["katze_vogel"])])[1])
     return {
         "klassen": {k: round(v, 4) for k, v in p.items()},
         "katze": round(katze, 4),
-        # Beute relativ zur Katze: wie sicher ist Beute, wenn eine Katze da ist?
-        "beute": round(beute / katze, 4) if katze > 0 else 0.0,
+        "beute": round(beute, 4),
         "top": max(p, key=p.get),
+        "hintergrund_aehnlichkeit": round(aehnlichkeit, 4) if aehnlichkeit is not None else None,
     }

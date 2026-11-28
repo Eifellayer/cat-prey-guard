@@ -32,6 +32,15 @@ configuration:
   bilder_speichern:
     name: Bilder speichern
     description: Erkennungen als Bild unter Medien/cat_prey_guard ablegen.
+  bewegung_sammeln:
+    name: Bewegungen sammeln
+    description: Jedes Bild mit Bewegung speichern (Ordner „bewegung“), auch ohne erkannte Katze. Grundlage für späteres Training.
+  ausschnitt:
+    name: Bildausschnitt
+    description: "Bereich in Prozent: links,oben,rechts,unten. Am einfachsten auf der Testseite mit einem Rahmen ziehen."
+  hintergrund_schwelle:
+    name: Ähnlichkeit zum leeren Bild
+    description: Ab dieser Ähnlichkeit zu einem gemerkten leeren Bild gilt das Bild als leer (Standard 0,93).
   max_bilder:
     name: Maximale Bildanzahl
     description: Ältere Bilder werden automatisch gelöscht.

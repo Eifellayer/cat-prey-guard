@@ -30,7 +30,10 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
 <div class="raster">
  <div class="karte">
   <h2>Live</h2>
-  <img class="live" id="live" alt="Kamerabild">
+  <div style="position:relative"><img class="live" id="live" alt="Kamerabild" draggable="false">
+   <div id="rahmen" style="position:absolute;border:2px solid #e53935;pointer-events:none;display:none"></div></div>
+  <div class="hinweis">Mit der Maus bzw. dem Finger einen Rahmen um die Klappe ziehen: Nur dieser Bereich wird ausgewertet.
+   <button id="rahmen_weg">ganzes Bild</button></div>
   <div class="status" id="status">…</div>
   <div id="klassen"></div>
   <div class="hinweis" id="fehler"></div>
@@ -52,6 +55,11 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
   <label>Beute-Schwelle <b id="bs_w"></b></label><input type="range" id="bs" min="0.1" max="0.95" step="0.05">
   <label>Bewegungsschwelle <b id="bw_w"></b> <span class="hinweis">(höher = seltener rechnen)</span></label><input type="range" id="bw" min="0" max="30" step="0.5">
   <p><button id="speichern">Speichern</button> <span class="hinweis" id="gespeichert"></span></p>
+  <h2 style="margin-top:14px">Leeres Bild</h2>
+  <div class="hinweis">Gerade keine Katze im Bild? Dann merken. Bilder, die dem sehr ähneln, gelten als leer.
+   Die App lernt das auch selbst, wenn sich eine Minute nichts bewegt.</div>
+  <p><button id="leer">Jetzt ist keine Katze da – merken</button> <button id="leer_weg">vergessen</button>
+   <span class="hinweis" id="leer_anz"></span></p>
  </div>
 
  <div class="karte">
@@ -86,7 +94,10 @@ async function zustand(){
    <tr><td>Rechenzeit letzte</td><td>${z.dauer_letzte_ms??"–"} ms</td></tr><tr><td>Rechenzeit Mittel</td><td>${z.dauer_mittel_ms??"–"} ms</td></tr>
    <tr><td>Systemlast (1 min)</td><td>${z.systemlast_1min??"–"}</td></tr><tr><td>Rechenkerne</td><td>${e.rechenkerne}</td></tr>
    <tr><td>Quelle</td><td>${z.quelle.art}</td></tr><tr><td>Kamera</td><td>${z.quelle.adresse||"–"}</td></tr>
+   <tr><td>Ähnlichkeit zu leerem Bild</td><td>${z.ergebnis&&z.ergebnis.hintergrund_aehnlichkeit!=null?pz(z.ergebnis.hintergrund_aehnlichkeit):"–"}</td></tr>
    ${z.quelle.status?`<tr><td>Verbindung</td><td>${z.quelle.status} (${z.quelle.verbindungsaufbauten} Aufbauten)</td></tr>`:""}`;
+  $("leer_anz").textContent=z.hintergrund_bilder+" gemerkt";
+  zeichneRahmen(e.ausschnitt);
   if(!geladen){geladen=true;
    for(const [id,key] of [["ks","katzen_schwelle"],["bs","beute_schwelle"],["bw","bewegungsschwelle"]]){$(id).value=e[key];$(id+"_w").textContent=e[key];}
    const k=await (await fetch("api/kameras")).json();
@@ -113,6 +124,26 @@ $("datei").onchange=async()=>{
  $("testergebnis").innerHTML=`<div class="${statusklasse(r.status)}">${r.status}</div>${balken(r.klassen)}<div class="hinweis">${r.dauer_ms} ms</div><img src="${URL.createObjectURL(f)}">`;
  galerie();
 };
+function zeichneRahmen(a){const r=$("rahmen"),img=$("live");
+ const w=(a||"").split(",").map(Number); if(w.length!==4||w.some(isNaN)){r.style.display="none";return;}
+ r.style.display="block";r.style.left=(img.offsetLeft+img.clientWidth*w[0]/100)+"px";r.style.top=(img.offsetTop+img.clientHeight*w[1]/100)+"px";
+ r.style.width=(img.clientWidth*(w[2]-w[0])/100)+"px";r.style.height=(img.clientHeight*(w[3]-w[1])/100)+"px";}
+let start=null;
+function pos(ev){const b=$("live").getBoundingClientRect(),p=ev.touches?ev.touches[0]:ev;
+ return [Math.min(100,Math.max(0,(p.clientX-b.left)/b.width*100)),Math.min(100,Math.max(0,(p.clientY-b.top)/b.height*100))];}
+let zuletzt=null;
+function down(ev){ev.preventDefault();start=pos(ev);zuletzt=start;}
+function move(ev){if(!start)return;ev.preventDefault();zuletzt=pos(ev);
+ zeichneRahmen([Math.min(start[0],zuletzt[0]),Math.min(start[1],zuletzt[1]),Math.max(start[0],zuletzt[0]),Math.max(start[1],zuletzt[1])].join(","));}
+async function up(){if(!start)return;const a=[Math.min(start[0],zuletzt[0]),Math.min(start[1],zuletzt[1]),Math.max(start[0],zuletzt[0]),Math.max(start[1],zuletzt[1])].map(v=>v.toFixed(1));start=null;
+ if(a[2]-a[0]<5||a[3]-a[1]<5)return;
+ await fetch("api/einstellungen",{method:"POST",body:JSON.stringify({ausschnitt:a.join(",")})});}
+for(const [e,f] of [["mousedown",down],["touchstart",down]]) $("live").addEventListener(e,f,{passive:false});
+for(const [e,f] of [["mousemove",move],["touchmove",move]]) document.addEventListener(e,f,{passive:false});
+for(const e of ["mouseup","touchend"]) document.addEventListener(e,up);
+$("rahmen_weg").onclick=()=>fetch("api/einstellungen",{method:"POST",body:JSON.stringify({ausschnitt:""})});
+$("leer").onclick=async()=>{const r=await (await fetch("api/hintergrund",{method:"POST"})).json();$("leer_anz").textContent=(r.hintergrund_bilder??r.fehler)+" gemerkt";};
+$("leer_weg").onclick=async()=>{await fetch("api/hintergrund_loeschen",{method:"POST"});$("leer_anz").textContent="0 gemerkt";};
 zustand(); galerie(); setInterval(zustand,2000); setInterval(galerie,15000);
 </script></body></html>
 """

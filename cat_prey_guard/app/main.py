@@ -34,17 +34,25 @@ STANDARD = {
     "rtsp_passwort": "",
     "nur_schluesselbilder": True,
     "kamera_entitaet": "",
+    "ausschnitt": "",
+    "hintergrund_schwelle": 0.93,
     "intervall_sekunden": 2.0,
     "bewegungsschwelle": 4.0,
-    "katzen_schwelle": 0.5,
+    "katzen_schwelle": 0.65,
     "beute_schwelle": 0.6,
     "rechenkerne": 1,
     "bilder_speichern": True,
-    "max_bilder": 500,
+    "bewegung_sammeln": True,
+    "max_bilder": 3000,
 }
 
 # Spätestens so oft wird auch ohne Bewegung analysiert, damit der Status zurückfällt.
 HERZSCHLAG_S = 60
+HINTERGRUND = Path("/data/hintergrund.npy")
+HINTERGRUND_MAX = 30
+# Automatisch lernen: Bild so lange ruhig, und höchstens so oft.
+RUHE_FUER_LERNEN_S = 60
+LERNEN_ABSTAND_S = 300
 # Sensoren nur bei Änderung oder spätestens so oft aktualisieren.
 SENSOR_MAX_ALTER_S = 60
 
@@ -69,6 +77,9 @@ def eigene_speichern(**werte):
 
 
 def status_aus(ergebnis, cfg):
+    a = ergebnis.get("hintergrund_aehnlichkeit")
+    if a is not None and a >= cfg["hintergrund_schwelle"]:
+        return "keine Katze"
     if ergebnis["katze"] < cfg["katzen_schwelle"]:
         return "keine Katze"
     if ergebnis["beute"] >= cfg["beute_schwelle"]:
@@ -91,6 +102,7 @@ class Zustand:
         self.letzter_sensor = 0.0
         self.letzter_status_gesendet = None
         self.letztes_speichern = 0.0
+        self.letzte_bewegung = time.monotonic()
 
     def als_dict(self):
         with self.lock:
@@ -107,6 +119,7 @@ class Zustand:
                 "systemlast_1min": round(last, 2) if last is not None else None,
                 "einstellungen": oeffentlich(einstellungen()),
                 "quelle": quelle_info(),
+                "hintergrund_bilder": len(H.liste),
             }
 
 
@@ -126,6 +139,50 @@ def quelle_info():
         return {"art": "RTSP direkt (eine Verbindung)", "adresse": maskiert(cfg["rtsp_url"]),
                 "status": Q.status, "fehler": Q.fehler, "verbindungsaufbauten": Q.verbindungen}
     return {"art": "Home-Assistant-Kamera", "adresse": cfg["kamera_entitaet"], "status": None, "fehler": None}
+
+
+class Hintergrund:
+    """Merkmale leerer Bilder (ohne Katze). Bilder, die einem davon sehr ähneln, gelten als leer."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.liste = []
+        try:
+            self.liste = list(np.load(HINTERGRUND))
+        except (OSError, ValueError):
+            pass
+        self.letztes_lernen = 0.0
+
+    def hinzufuegen(self, merkmal):
+        with self.lock:
+            self.liste.append(merkmal)
+            self.liste = self.liste[-HINTERGRUND_MAX:]
+            np.save(HINTERGRUND, np.stack(self.liste))
+            self.letztes_lernen = time.monotonic()
+
+    def leeren(self):
+        with self.lock:
+            self.liste = []
+            HINTERGRUND.unlink(missing_ok=True)
+
+    def kopie(self):
+        with self.lock:
+            return list(self.liste)
+
+
+H = Hintergrund()
+
+
+def ausschnitt(bild, text):
+    """Schneidet den gewählten Bereich aus (Angabe in Prozent: links,oben,rechts,unten)."""
+    try:
+        x1, y1, x2, y2 = [float(w) for w in str(text).split(",")]
+    except ValueError:
+        return bild
+    if not (0 <= x1 < x2 <= 100 and 0 <= y1 < y2 <= 100) or (x2 - x1) < 5 or (y2 - y1) < 5:
+        return bild
+    b, h = bild.size
+    return bild.crop((int(b * x1 / 100), int(h * y1 / 100), int(b * x2 / 100), int(h * y2 / 100)))
 
 
 def bild_holen(cfg, letzte_zeit):
@@ -227,18 +284,33 @@ def schleife():
             letzte_zeit = letzte_zeit_neu
             bild = Image.open(io.BytesIO(roh))
             bild.load()
+            bild = ausschnitt(bild, cfg["ausschnitt"])
             klein = mini(bild)
             diff = bewegung(vorher, klein)
             vorher = klein
             with Z.lock:
                 Z.letztes_bild = roh
                 Z.fehler = None
-            faellig = time.monotonic() - Z.letzte_analyse > HERZSCHLAG_S
-            if diff < cfg["bewegungsschwelle"] and not faellig:
+            jetzt0 = time.monotonic()
+            if diff >= cfg["bewegungsschwelle"]:
+                Z.letzte_bewegung = jetzt0
+            ruhig = jetzt0 - Z.letzte_bewegung
+            faellig = jetzt0 - Z.letzte_analyse > HERZSCHLAG_S
+            lernen = ruhig >= RUHE_FUER_LERNEN_S and jetzt0 - H.letztes_lernen > LERNEN_ABSTAND_S
+            if diff < cfg["bewegungsschwelle"] and not faellig and not lernen:
                 with Z.lock:
                     Z.uebersprungen += 1
             else:
-                ergebnis, dauer = D.analysieren(bild)
+                ergebnis, dauer, merkmal = D.analysieren(bild, H.kopie())
+                if lernen:
+                    a = ergebnis.get("hintergrund_aehnlichkeit")
+                    # Nur lernen, wenn das ruhige Bild wirklich nach „keine Katze“ aussieht oder
+                    # dem bekannten Hintergrund schon sehr ähnelt (z. B. Lichtwechsel).
+                    if ergebnis["katze"] < 0.5 or (a is not None and a >= 0.85):
+                        H.hinzufuegen(merkmal)
+                        ergebnis["hintergrund_aehnlichkeit"] = 1.0
+                    else:
+                        H.letztes_lernen = jetzt0
                 ergebnis["bewegung"] = round(diff, 2)
                 status = status_aus(ergebnis, cfg)
                 bildpfad = None
@@ -246,6 +318,12 @@ def schleife():
                 geaendert = status != Z.letzter_status_gesendet
                 if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 3):
                     bildpfad = speichern(roh, ergebnis, status, cfg)
+                    Z.letztes_speichern = jetzt
+                elif cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 1.5:
+                    # Sammelmodus: jede Bewegung festhalten, auch wenn keine Katze erkannt wurde.
+                    # Daraus entstehen später die Trainingsbilder.
+                    bildpfad = speichern(roh, ergebnis, "Bewegung", cfg,
+                                         unterordner="bewegung/" + dt.date.today().isoformat())
                     Z.letztes_speichern = jetzt
                 if geaendert or jetzt - Z.letzter_sensor > SENSOR_MAX_ALTER_S:
                     sensoren(status, ergebnis, dauer, bildpfad)
@@ -307,6 +385,25 @@ class Handler(BaseHTTPRequestHandler):
             with Z.lock:
                 roh = Z.letztes_bild
             return self._senden(200, roh, "image/jpeg") if roh else self._senden(404, {"fehler": "noch kein Bild"})
+        if pfad == "/api/vorschau":
+            import base64
+            from PIL import ImageDraw
+            with Z.lock:
+                roh = Z.letztes_bild
+            if not roh:
+                return self._senden(404, {"fehler": "noch kein Bild"})
+            bild = Image.open(io.BytesIO(roh)).convert("RGB")
+            cfg = einstellungen()
+            try:
+                x1, y1, x2, y2 = [float(w) for w in str(cfg["ausschnitt"]).split(",")]
+                b, h = bild.size
+                ImageDraw.Draw(bild).rectangle((b * x1 / 100, h * y1 / 100, b * x2 / 100, h * y2 / 100), outline=(255, 0, 0), width=3)
+            except ValueError:
+                pass
+            bild.thumbnail((640, 640))
+            puffer = io.BytesIO()
+            bild.save(puffer, "JPEG", quality=80)
+            return self._senden(200, {"jpeg_b64": base64.b64encode(puffer.getvalue()).decode()})
         if pfad == "/api/ereignisse":
             liste = []
             for j in sorted(MEDIEN.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
@@ -338,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
                 bild.load()
                 # Handyfotos sind oft riesig: vorher verkleinern spart Rechenzeit.
                 bild.thumbnail((1024, 1024))
-                ergebnis, dauer = D.analysieren(bild)
+                ergebnis, dauer, _ = D.analysieren(bild)
                 cfg = einstellungen()
                 status = status_aus(ergebnis, cfg)
                 puffer = io.BytesIO()
@@ -347,12 +444,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._senden(200, {"status": status, "dauer_ms": dauer, **ergebnis})
             except Exception as exc:  # noqa: BLE001
                 return self._senden(400, {"fehler": f"{type(exc).__name__}: {exc}"})
+        if pfad == "/api/hintergrund":
+            with Z.lock:
+                roh = Z.letztes_bild
+            if not roh or not D.bereit:
+                return self._senden(503, {"fehler": "noch kein Bild oder Modell"})
+            bild = ausschnitt(Image.open(io.BytesIO(roh)), einstellungen()["ausschnitt"])
+            H.hinzufuegen(D.merkmal(bild))
+            return self._senden(200, {"hintergrund_bilder": len(H.liste)})
+        if pfad == "/api/hintergrund_loeschen":
+            H.leeren()
+            return self._senden(200, {"hintergrund_bilder": 0})
         if pfad == "/api/einstellungen":
             try:
                 werte = json.loads(daten or b"{}")
             except ValueError:
                 return self._senden(400, {"fehler": "ungültig"})
-            erlaubt = {"kamera_entitaet", "bewegungsschwelle", "katzen_schwelle", "beute_schwelle", "intervall_sekunden"}
+            erlaubt = {"kamera_entitaet", "bewegungsschwelle", "katzen_schwelle", "beute_schwelle", "intervall_sekunden",
+                       "ausschnitt", "hintergrund_schwelle"}
             eigene_speichern(**{k: v for k, v in werte.items() if k in erlaubt})
             return self._senden(200, oeffentlich(einstellungen()))
         return self._senden(404, {"fehler": "unbekannt"})
@@ -393,7 +502,7 @@ def main():
         while True:
             time.sleep(3600)
     from PIL import Image as _Bild
-    _, dauer = D.analysieren(_Bild.new("RGB", (640, 360), (90, 90, 90)))
+    _, dauer, _ = D.analysieren(_Bild.new("RGB", (640, 360), (90, 90, 90)))
     print(f"Modell geladen. Testlauf: {dauer} ms je Bild, Arbeitsspeicher (MB): {speicher_info()}")
     with Z.lock:
         Z.status = "bereit"
