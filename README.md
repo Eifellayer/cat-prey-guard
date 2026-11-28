@@ -2,7 +2,17 @@
 
 Lokale KI-Katzenklappensteuerung für Home Assistant mit Beuteerkennung und Mikrochip-Identifikation.
 
-> **Status:** Phase 1 (Vorbereitung). Es gibt noch keinen lauffähigen Code.
+> **Status:** Version 0.1.0 – Bilderkennung im Schattenmodus als Home-Assistant-App. Die Klappe wird noch nicht gesteuert.
+
+## Installation
+
+In Home Assistant unter **Einstellungen → Apps → App-Store → Repositories** diese Adresse hinzufügen:
+
+```
+https://github.com/Eifellayer/cat-prey-guard
+```
+
+Danach die App **Cat Prey Guard** installieren und starten.
 
 ## Ziel
 
@@ -23,7 +33,8 @@ Die Sicherheit der Katzen hat Vorrang vor der Beuteerkennung:
 
 | Ordner | Inhalt |
 | --- | --- |
-| `vision/` | Bilderkennung (Katze, Beute) auf einem Raspberry Pi |
+| `cat_prey_guard/` | Home-Assistant-App: Bilderkennung (Katze, Beute) und Testseite |
+| `vision/` | Training und Experimente zur Bilderkennung |
 | `firmware/` | Firmware für den Mikrocontroller an der Klappe (RFID, Sensoren, Verriegelung) |
 | `homeassistant/` | Integration, Automationen und Dashboard-Beispiele für Home Assistant |
 | `hardware/` | Schaltpläne, Verdrahtung, 3D-Druckteile |

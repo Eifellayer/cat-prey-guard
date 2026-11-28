@@ -1,0 +1,340 @@
+"""Cat Prey Guard 0.1 – Bilderkennung im Schattenmodus.
+
+Ablauf: Standbild der Kamera holen -> nur bei Bewegung analysieren -> Ergebnis als Sensoren
+an Home Assistant melden, Ereignisbilder speichern. Es wird nichts gesteuert.
+"""
+
+import datetime as dt
+import io
+import json
+import os
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+import ha
+from detector import ANZEIGE, Detector
+from seite import SEITE
+
+VERSION = os.environ.get("BUILD_VERSION", "dev")
+OPTIONEN = Path("/data/options.json")
+EIGENE = Path("/data/einstellungen.json")
+MEDIEN = Path("/media/cat_prey_guard")
+PORT = 8099
+
+STANDARD = {
+    "kamera_entitaet": "",
+    "intervall_sekunden": 2.0,
+    "bewegungsschwelle": 4.0,
+    "katzen_schwelle": 0.5,
+    "beute_schwelle": 0.6,
+    "rechenkerne": 1,
+    "bilder_speichern": True,
+    "max_bilder": 500,
+}
+
+# Spätestens so oft wird auch ohne Bewegung analysiert, damit der Status zurückfällt.
+HERZSCHLAG_S = 60
+# Sensoren nur bei Änderung oder spätestens so oft aktualisieren.
+SENSOR_MAX_ALTER_S = 60
+
+
+def einstellungen():
+    werte = dict(STANDARD)
+    for datei in (OPTIONEN, EIGENE):
+        try:
+            werte.update({k: v for k, v in json.loads(datei.read_text()).items() if v not in ("", None)})
+        except (OSError, ValueError):
+            pass
+    return werte
+
+
+def eigene_speichern(**werte):
+    try:
+        alt = json.loads(EIGENE.read_text())
+    except (OSError, ValueError):
+        alt = {}
+    alt.update(werte)
+    EIGENE.write_text(json.dumps(alt))
+
+
+def status_aus(ergebnis, cfg):
+    if ergebnis["katze"] < cfg["katzen_schwelle"]:
+        return "keine Katze"
+    if ergebnis["beute"] >= cfg["beute_schwelle"]:
+        return "Katze mit Beute"
+    return "Katze ohne Beute"
+
+
+class Zustand:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.letztes_bild = None
+        self.letztes_ergebnis = None
+        self.status = "startet"
+        self.fehler = None
+        self.analysen = 0
+        self.uebersprungen = 0
+        self.dauer_letzte_ms = None
+        self.dauer_summe_ms = 0
+        self.letzte_analyse = 0.0
+        self.letzter_sensor = 0.0
+        self.letzter_status_gesendet = None
+        self.letztes_speichern = 0.0
+
+    def als_dict(self):
+        with self.lock:
+            last = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
+            return {
+                "version": VERSION,
+                "status": self.status,
+                "fehler": self.fehler,
+                "ergebnis": self.letztes_ergebnis,
+                "analysen": self.analysen,
+                "uebersprungen": self.uebersprungen,
+                "dauer_letzte_ms": self.dauer_letzte_ms,
+                "dauer_mittel_ms": int(self.dauer_summe_ms / self.analysen) if self.analysen else None,
+                "systemlast_1min": round(last, 2) if last is not None else None,
+                "einstellungen": einstellungen(),
+            }
+
+
+Z = Zustand()
+D = None
+
+
+def bewegung(vorher, jetzt):
+    if vorher is None:
+        return 100.0
+    return float(np.mean(np.abs(vorher.astype(np.int16) - jetzt.astype(np.int16))))
+
+
+def mini(bild):
+    return np.asarray(bild.convert("L").resize((64, 48)))
+
+
+def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
+    if not cfg["bilder_speichern"]:
+        return None
+    jetzt = dt.datetime.now()
+    ordner = MEDIEN / (unterordner or jetzt.strftime("%Y-%m-%d"))
+    ordner.mkdir(parents=True, exist_ok=True)
+    name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_")
+    (ordner / f"{name}.jpg").write_bytes(bild_bytes)
+    (ordner / f"{name}.json").write_text(json.dumps({"zeit": jetzt.isoformat(), "status": status, **ergebnis}))
+    aufraeumen(cfg["max_bilder"])
+    return str((ordner / f"{name}.jpg").relative_to(MEDIEN))
+
+
+def aufraeumen(maximal):
+    bilder = sorted(MEDIEN.rglob("*.jpg"), key=lambda p: p.stat().st_mtime)
+    for alt in bilder[: max(0, len(bilder) - maximal)]:
+        alt.unlink(missing_ok=True)
+        alt.with_suffix(".json").unlink(missing_ok=True)
+
+
+def sensoren(status, ergebnis, dauer_ms, bildpfad):
+    attr = {
+        "friendly_name": "Katzenklappe Erkennung",
+        "icon": "mdi:cat",
+        "katze": ergebnis["katze"],
+        "beute": ergebnis["beute"],
+        "wahrscheinlichste_klasse": ANZEIGE.get(ergebnis["top"], ergebnis["top"]),
+        "klassen": ergebnis["klassen"],
+        "rechenzeit_ms": dauer_ms,
+        "letztes_bild": bildpfad,
+        "modus": "Schattenmodus",
+    }
+    ha.zustand_setzen("sensor.cat_prey_guard_status", status, attr)
+    ha.zustand_setzen(
+        "sensor.cat_prey_guard_beute",
+        round(ergebnis["beute"] * 100 if ergebnis["katze"] else 0, 1),
+        {"friendly_name": "Katzenklappe Beute-Wahrscheinlichkeit", "unit_of_measurement": "%",
+         "state_class": "measurement", "icon": "mdi:rodent"},
+    )
+    ha.zustand_setzen(
+        "sensor.cat_prey_guard_katze",
+        round(ergebnis["katze"] * 100, 1),
+        {"friendly_name": "Katzenklappe Katzen-Wahrscheinlichkeit", "unit_of_measurement": "%",
+         "state_class": "measurement", "icon": "mdi:cat"},
+    )
+    ha.zustand_setzen(
+        "sensor.cat_prey_guard_rechenzeit",
+        dauer_ms,
+        {"friendly_name": "Katzenklappe Rechenzeit", "unit_of_measurement": "ms",
+         "state_class": "measurement", "icon": "mdi:timer-outline"},
+    )
+
+
+def schleife():
+    vorher = None
+    while True:
+        cfg = einstellungen()
+        start = time.monotonic()
+        try:
+            kamera = cfg["kamera_entitaet"]
+            if not kamera:
+                with Z.lock:
+                    Z.status = "keine Kamera gewählt"
+                time.sleep(5)
+                continue
+            roh = ha.kamerabild(kamera)
+            bild = Image.open(io.BytesIO(roh))
+            bild.load()
+            klein = mini(bild)
+            diff = bewegung(vorher, klein)
+            vorher = klein
+            with Z.lock:
+                Z.letztes_bild = roh
+                Z.fehler = None
+            faellig = time.monotonic() - Z.letzte_analyse > HERZSCHLAG_S
+            if diff < cfg["bewegungsschwelle"] and not faellig:
+                with Z.lock:
+                    Z.uebersprungen += 1
+            else:
+                ergebnis, dauer = D.analysieren(bild)
+                ergebnis["bewegung"] = round(diff, 2)
+                status = status_aus(ergebnis, cfg)
+                bildpfad = None
+                jetzt = time.monotonic()
+                geaendert = status != Z.letzter_status_gesendet
+                if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 3):
+                    bildpfad = speichern(roh, ergebnis, status, cfg)
+                    Z.letztes_speichern = jetzt
+                if geaendert or jetzt - Z.letzter_sensor > SENSOR_MAX_ALTER_S:
+                    sensoren(status, ergebnis, dauer, bildpfad)
+                    Z.letzter_sensor = jetzt
+                if geaendert:
+                    ha.ereignis("cat_prey_guard_erkennung", {"status": status, "vorher": Z.letzter_status_gesendet,
+                                                            "katze": ergebnis["katze"], "beute": ergebnis["beute"],
+                                                            "bild": bildpfad})
+                    Z.letzter_status_gesendet = status
+                with Z.lock:
+                    Z.status = status
+                    Z.letztes_ergebnis = ergebnis
+                    Z.analysen += 1
+                    Z.dauer_letzte_ms = dauer
+                    Z.dauer_summe_ms += dauer
+                    Z.letzte_analyse = time.monotonic()
+        except Exception as exc:  # noqa: BLE001
+            with Z.lock:
+                Z.fehler = f"{type(exc).__name__}: {exc}"
+            print("Fehler in der Erkennung:", Z.fehler)
+            time.sleep(5)
+        rest = cfg["intervall_sekunden"] - (time.monotonic() - start)
+        if rest > 0:
+            time.sleep(rest)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _senden(self, code, inhalt, typ="application/json"):
+        if isinstance(inhalt, (dict, list)):
+            inhalt = json.dumps(inhalt).encode()
+        elif isinstance(inhalt, str):
+            inhalt = inhalt.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", typ)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(inhalt)))
+        self.end_headers()
+        self.wfile.write(inhalt)
+
+    def do_GET(self):
+        pfad = self.path.split("?")[0]
+        if pfad in ("/", ""):
+            return self._senden(200, SEITE, "text/html; charset=utf-8")
+        if pfad == "/api/zustand":
+            return self._senden(200, Z.als_dict())
+        if pfad == "/api/kameras":
+            return self._senden(200, ha.kameras())
+        if pfad == "/bild.jpg":
+            with Z.lock:
+                roh = Z.letztes_bild
+            return self._senden(200, roh, "image/jpeg") if roh else self._senden(404, {"fehler": "noch kein Bild"})
+        if pfad == "/api/ereignisse":
+            liste = []
+            for j in sorted(MEDIEN.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
+                try:
+                    d = json.loads(j.read_text())
+                    d["bild"] = str(j.with_suffix(".jpg").relative_to(MEDIEN))
+                    liste.append(d)
+                except (OSError, ValueError):
+                    pass
+            return self._senden(200, liste)
+        if pfad.startswith("/medien/"):
+            ziel = (MEDIEN / pfad[len("/medien/"):]).resolve()
+            if MEDIEN.resolve() in ziel.parents and ziel.suffix == ".jpg" and ziel.exists():
+                return self._senden(200, ziel.read_bytes(), "image/jpeg")
+            return self._senden(404, {"fehler": "nicht gefunden"})
+        return self._senden(404, {"fehler": "unbekannt"})
+
+    def do_POST(self):
+        pfad = self.path.split("?")[0]
+        laenge = int(self.headers.get("Content-Length", 0))
+        if laenge > 20_000_000:
+            return self._senden(413, {"fehler": "Bild zu groß"})
+        daten = self.rfile.read(laenge)
+        if pfad == "/api/pruefen":
+            if not D.bereit:
+                return self._senden(503, {"fehler": "Modell lädt noch"})
+            try:
+                bild = Image.open(io.BytesIO(daten))
+                bild.load()
+                # Handyfotos sind oft riesig: vorher verkleinern spart Rechenzeit.
+                bild.thumbnail((1024, 1024))
+                ergebnis, dauer = D.analysieren(bild)
+                cfg = einstellungen()
+                status = status_aus(ergebnis, cfg)
+                puffer = io.BytesIO()
+                bild.convert("RGB").save(puffer, "JPEG", quality=85)
+                speichern(puffer.getvalue(), ergebnis, status, cfg, unterordner="testbilder")
+                return self._senden(200, {"status": status, "dauer_ms": dauer, **ergebnis})
+            except Exception as exc:  # noqa: BLE001
+                return self._senden(400, {"fehler": f"{type(exc).__name__}: {exc}"})
+        if pfad == "/api/einstellungen":
+            try:
+                werte = json.loads(daten or b"{}")
+            except ValueError:
+                return self._senden(400, {"fehler": "ungültig"})
+            erlaubt = {"kamera_entitaet", "bewegungsschwelle", "katzen_schwelle", "beute_schwelle", "intervall_sekunden"}
+            eigene_speichern(**{k: v for k, v in werte.items() if k in erlaubt})
+            return self._senden(200, einstellungen())
+        return self._senden(404, {"fehler": "unbekannt"})
+
+
+def main():
+    global D
+    try:
+        os.nice(10)  # Home Assistant hat Vorrang.
+    except OSError:
+        pass
+    cfg = einstellungen()
+    D = Detector(cfg["rechenkerne"])
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"Cat Prey Guard {VERSION} gestartet, Testseite auf Port {PORT}")
+    with Z.lock:
+        Z.status = "lädt Modell (beim ersten Start einige Minuten)"
+    try:
+        D.laden()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+        with Z.lock:
+            Z.status = "Modell konnte nicht geladen werden"
+            Z.fehler = D.fehler
+        while True:
+            time.sleep(3600)
+    print("Modell geladen")
+    schleife()
+
+
+if __name__ == "__main__":
+    main()
