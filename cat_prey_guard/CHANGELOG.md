@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Kamera direkt per RTSP mit genau einer dauerhaften Verbindung, statt für jedes Bild neu anzufragen. Schont Kameras mit wenigen erlaubten Verbindungen.
+- Standardmäßig werden nur Schlüsselbilder dekodiert und auf 640 Pixel verkleinert (sehr geringe CPU-Last).
+- Automatischer Neuaufbau mit wachsender Wartezeit (5 s bis 60 s), damit die Kamera bei Störungen nicht überlastet wird.
+- Passwortfeld für den Zugangscode; das Passwort erscheint nie im Protokoll oder auf der Testseite.
+
 ## 0.1.3
 
 - Klare Anzeige „Kamera nicht erreichbar“, gleiche Fehlermeldungen nicht mehr ständig im Protokoll.

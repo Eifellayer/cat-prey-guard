@@ -45,7 +45,8 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
 
  <div class="karte">
   <h2>Einstellungen</h2>
-  <label for="kamera">Kamera</label>
+  <div class="hinweis">Am besten die RTSP-Adresse in den App-Einstellungen eintragen (eine dauerhafte Verbindung). Die Auswahl hier gilt nur ohne RTSP-Adresse.</div>
+  <label for="kamera">Home-Assistant-Kamera</label>
   <select id="kamera"></select>
   <label>Katzen-Schwelle <b id="ks_w"></b></label><input type="range" id="ks" min="0.1" max="0.95" step="0.05">
   <label>Beute-Schwelle <b id="bs_w"></b></label><input type="range" id="bs" min="0.1" max="0.95" step="0.05">
@@ -83,7 +84,9 @@ async function zustand(){
   const e=z.einstellungen;
   $("leistung").innerHTML=`<tr><td>Analysen</td><td>${z.analysen}</td></tr><tr><td>übersprungen (keine Bewegung)</td><td>${z.uebersprungen}</td></tr>
    <tr><td>Rechenzeit letzte</td><td>${z.dauer_letzte_ms??"–"} ms</td></tr><tr><td>Rechenzeit Mittel</td><td>${z.dauer_mittel_ms??"–"} ms</td></tr>
-   <tr><td>Systemlast (1 min)</td><td>${z.systemlast_1min??"–"}</td></tr><tr><td>Rechenkerne</td><td>${e.rechenkerne}</td></tr>`;
+   <tr><td>Systemlast (1 min)</td><td>${z.systemlast_1min??"–"}</td></tr><tr><td>Rechenkerne</td><td>${e.rechenkerne}</td></tr>
+   <tr><td>Quelle</td><td>${z.quelle.art}</td></tr><tr><td>Kamera</td><td>${z.quelle.adresse||"–"}</td></tr>
+   ${z.quelle.status?`<tr><td>Verbindung</td><td>${z.quelle.status} (${z.quelle.verbindungsaufbauten} Aufbauten)</td></tr>`:""}`;
   if(!geladen){geladen=true;
    for(const [id,key] of [["ks","katzen_schwelle"],["bs","beute_schwelle"],["bw","bewegungsschwelle"]]){$(id).value=e[key];$(id+"_w").textContent=e[key];}
    const k=await (await fetch("api/kameras")).json();
