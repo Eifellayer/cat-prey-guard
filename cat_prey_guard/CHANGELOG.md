@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Bilder mit rückwärts springenden Zeitstempeln werden verworfen statt die Verbindung abzubrechen.
+
 ## 0.3.1
 
 - Verbindungsabbrüche bei Kameras mit springenden Zeitstempeln behoben.
