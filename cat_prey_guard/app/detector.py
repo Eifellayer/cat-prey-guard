@@ -72,9 +72,12 @@ class Detector:
     def laden(self):
         """Lädt das Modell. Beim ersten Start wird es heruntergeladen (ca. 600 MB)."""
         try:
+            print("Lade PyTorch …", flush=True)
             import torch
+            print(f"PyTorch {torch.__version__} geladen, lade OpenCLIP …", flush=True)
             import open_clip
 
+            print("Lade Modell ViT-B-32 (beim ersten Start Download ca. 600 MB) …", flush=True)
             torch.set_num_threads(self.rechenkerne)
             torch.set_num_interop_threads(1)
             modell, _, vorverarbeitung = open_clip.create_model_and_transforms(
