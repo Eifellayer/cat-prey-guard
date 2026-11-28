@@ -3,13 +3,16 @@ ARG BUILD_VERSION
 ENV BUILD_VERSION=${BUILD_VERSION} \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    HF_HOME=/data/modelle \
-    OMP_NUM_THREADS=1 \
-    MKL_NUM_THREADS=1
+    OMP_NUM_THREADS=1
 
-# Nur die CPU-Variante von PyTorch (deutlich kleiner als die Standardpakete).
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision \
-    && pip install "open_clip_torch>=2.24,<3" "pillow>=10" "numpy>=1.26,<3"
+# Schlanke Laufzeit: ONNX Runtime statt PyTorch (deutlich weniger Arbeitsspeicher).
+RUN pip install "onnxruntime>=1.18,<2" "tokenizers>=0.19,<1" "pillow>=10" "numpy>=1.26,<3"
+
+# CLIP ViT-B/32 (OpenAI, MIT) als 8-Bit-ONNX; wird beim Bauen geladen, nicht zur Laufzeit.
+ARG MODELL_URL=https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main
+ADD ${MODELL_URL}/onnx/vision_model_quantized.onnx /opt/modelle/vision_model_quantized.onnx
+ADD ${MODELL_URL}/onnx/text_model_quantized.onnx /opt/modelle/text_model_quantized.onnx
+ADD ${MODELL_URL}/tokenizer.json /opt/modelle/tokenizer.json
 
 COPY app /app
 WORKDIR /app

@@ -34,9 +34,10 @@ Stand der Prüfung: 2026-11-28.
 
 | Quelle | Art | Lizenz | Verwendung |
 | --- | --- | --- | --- |
-| [OpenCLIP](https://github.com/mlfoundations/open_clip) | Bibliothek | MIT | Bild-Text-Erkennung |
-| CLIP ViT-B-32, Gewichte `laion2b_s34b_b79k` (LAION) | Modellgewichte | MIT | werden beim ersten Start heruntergeladen, nicht im Repository |
-| [PyTorch](https://github.com/pytorch/pytorch) / torchvision | Bibliothek | BSD-3-Clause | Laufzeit |
+| CLIP ViT-B/32 ([OpenAI](https://github.com/openai/CLIP)) | Modellgewichte | MIT | Bild-Text-Erkennung |
+| [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32) | ONNX-Umwandlung der CLIP-Gewichte (8 Bit) | Lizenz der Umwandlung noch bestätigen; Gewichte selbst MIT | wird beim Bauen der App geladen, nicht im Repository |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | Bibliothek | MIT | Laufzeit |
+| [tokenizers](https://github.com/huggingface/tokenizers) | Bibliothek | Apache 2.0 | Textzerlegung |
 | Pillow, NumPy | Bibliothek | MIT-CMU bzw. BSD-3-Clause | Bildverarbeitung |
 
 ## Datensätze

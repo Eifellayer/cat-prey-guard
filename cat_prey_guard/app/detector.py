@@ -4,12 +4,18 @@ Version 0.1 nutzt ein CLIP-Modell ohne eigenes Training (Zero-Shot). Das Bild wi
 Textbeschreibungen verglichen. Das ist für erste Tests und zum Sammeln von Bildern gedacht;
 später wird ein eigenes, kleineres Modell mit echten Bildern trainiert.
 
-Leistung: Das Textmodell wird nur einmal beim Start gebraucht und danach freigegeben.
-Pro Analyse läuft nur der Bildteil (ViT-B-32, 224x224 Pixel).
+Leistung: ONNX Runtime mit 8-Bit-quantisiertem Modell (ca. 90 MB Bildteil) statt PyTorch.
+Das Textmodell wird nur beim Start gebraucht und danach wieder freigegeben.
 """
 
+import gc
 import threading
 import time
+from pathlib import Path
+
+import numpy as np
+
+MODELLE = Path("/opt/modelle")
 
 # Klassen mit mehreren Beschreibungen; die Merkmale werden je Klasse gemittelt.
 KLASSEN = {
@@ -57,6 +63,32 @@ ANZEIGE = {
     "mensch": "Mensch",
 }
 
+MITTEL = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
+STREUUNG = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
+
+
+def _ausgabe(sitzung, ergebnisse, schluessel):
+    namen = [o.name for o in sitzung.get_outputs()]
+    for i, n in enumerate(namen):
+        if schluessel in n:
+            return ergebnisse[i]
+    return ergebnisse[0]
+
+
+def vorverarbeiten(bild):
+    """Wie CLIP: kürzere Seite auf 224, mittig zuschneiden, normalisieren."""
+    from PIL import Image
+
+    bild = bild.convert("RGB")
+    b, h = bild.size
+    faktor = 224 / min(b, h)
+    bild = bild.resize((max(224, round(b * faktor)), max(224, round(h * faktor))), Image.BICUBIC)
+    b, h = bild.size
+    links, oben = (b - 224) // 2, (h - 224) // 2
+    bild = bild.crop((links, oben, links + 224, oben + 224))
+    x = (np.asarray(bild, dtype=np.float32) / 255.0 - MITTEL) / STREUUNG
+    return x.transpose(2, 0, 1)[None].astype(np.float32)
+
 
 class Detector:
     def __init__(self, rechenkerne=1):
@@ -64,42 +96,47 @@ class Detector:
         self.bereit = False
         self.fehler = None
         self._lock = threading.Lock()
-        self._modell = None
-        self._vorverarbeitung = None
+        self._bild = None
         self._textmerkmale = None
         self._namen = list(KLASSEN.keys())
 
-    def laden(self):
-        """Lädt das Modell. Beim ersten Start wird es heruntergeladen (ca. 600 MB)."""
-        try:
-            print("Lade PyTorch …", flush=True)
-            import torch
-            print(f"PyTorch {torch.__version__} geladen, lade OpenCLIP …", flush=True)
-            import open_clip
+    def _optionen(self):
+        import onnxruntime as ort
 
-            print("Lade Modell ViT-B-32 (beim ersten Start Download ca. 600 MB) …", flush=True)
-            torch.set_num_threads(self.rechenkerne)
-            torch.set_num_interop_threads(1)
-            modell, _, vorverarbeitung = open_clip.create_model_and_transforms(
-                "ViT-B-32", pretrained="laion2b_s34b_b79k"
-            )
-            modell.eval()
-            tokenizer = open_clip.get_tokenizer("ViT-B-32")
+        o = ort.SessionOptions()
+        o.intra_op_num_threads = self.rechenkerne
+        o.inter_op_num_threads = 1
+        o.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        return o
+
+    def laden(self):
+        try:
+            import onnxruntime as ort
+            from tokenizers import Tokenizer
+
+            print(f"ONNX Runtime {ort.__version__}, berechne Textmerkmale …", flush=True)
+            tok = Tokenizer.from_file(str(MODELLE / "tokenizer.json"))
+            text = ort.InferenceSession(str(MODELLE / "text_model_quantized.onnx"), self._optionen(),
+                                        providers=["CPUExecutionProvider"])
+            eingaben = [i.name for i in text.get_inputs()]
             merkmale = []
-            with torch.inference_mode():
-                for name in self._namen:
-                    t = modell.encode_text(tokenizer(KLASSEN[name]))
-                    t = t / t.norm(dim=-1, keepdim=True)
-                    m = t.mean(dim=0)
-                    merkmale.append(m / m.norm())
-            self._textmerkmale = torch.stack(merkmale)
-            # Textteil wird nicht mehr gebraucht: Speicher freigeben.
-            for attr in ("transformer", "token_embedding", "ln_final"):
-                if hasattr(modell, attr):
-                    setattr(modell, attr, None)
-            self._modell = modell
-            self._vorverarbeitung = vorverarbeitung
-            self._torch = torch
+            for name in self._namen:
+                vektoren = []
+                for satz in KLASSEN[name]:
+                    ids = np.array([tok.encode(satz).ids], dtype=np.int64)
+                    feed = {"input_ids": ids}
+                    if "attention_mask" in eingaben:
+                        feed["attention_mask"] = np.ones_like(ids)
+                    v = _ausgabe(text, text.run(None, feed), "text_embeds")[0]
+                    vektoren.append(v / np.linalg.norm(v))
+                m = np.mean(vektoren, axis=0)
+                merkmale.append(m / np.linalg.norm(m))
+            self._textmerkmale = np.stack(merkmale).astype(np.float32)
+            del text, tok
+            gc.collect()
+            print("Lade Bildmodell …", flush=True)
+            self._bild = ort.InferenceSession(str(MODELLE / "vision_model_quantized.onnx"), self._optionen(),
+                                              providers=["CPUExecutionProvider"])
             self.bereit = True
         except Exception as exc:  # noqa: BLE001
             self.fehler = f"{type(exc).__name__}: {exc}"
@@ -109,19 +146,19 @@ class Detector:
         """bild: PIL.Image. Gibt Wahrscheinlichkeiten je Klasse und die Rechenzeit zurück."""
         if not self.bereit:
             raise RuntimeError("Modell noch nicht geladen")
-        torch = self._torch
         start = time.monotonic()
-        with self._lock, torch.inference_mode():
-            x = self._vorverarbeitung(bild.convert("RGB")).unsqueeze(0)
-            b = self._modell.encode_image(x)
-            b = b / b.norm(dim=-1, keepdim=True)
-            werte = (100.0 * b @ self._textmerkmale.T).softmax(dim=-1)[0].tolist()
+        x = vorverarbeiten(bild)
+        with self._lock:
+            v = _ausgabe(self._bild, self._bild.run(None, {"pixel_values": x}), "image_embeds")[0]
+        v = v / np.linalg.norm(v)
+        logits = 100.0 * (self._textmerkmale @ v)
+        e = np.exp(logits - logits.max())
+        werte = (e / e.sum()).tolist()
         dauer_ms = int((time.monotonic() - start) * 1000)
-        p = dict(zip(self._namen, werte))
-        return auswerten(p), dauer_ms
+        return auswerten(dict(zip(self._namen, werte))), dauer_ms
 
 
-def auswerten(p, katzen_schwelle=None, beute_schwelle=None):
+def auswerten(p):
     """Fasst die Klassen zusammen. Schwellen werden in main.py angewendet."""
     katze = p["katze"] + p["katze_maus"] + p["katze_vogel"]
     beute = p["katze_maus"] + p["katze_vogel"]

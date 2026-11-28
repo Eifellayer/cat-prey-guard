@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Erkennung auf ONNX Runtime mit 8-Bit-Modell umgestellt: deutlich weniger Arbeitsspeicher, Start ohne Download.
+
 ## 0.1.1
 
 - Ausführlichere Startmeldungen und Speicheranzeige zur Fehlersuche.

@@ -4,7 +4,7 @@ Lokale Beuteerkennung für die Katzenklappe. Version 0.1 läuft im **Schattenmod
 
 ## Einrichtung
 
-1. App starten. Beim ersten Start wird das Erkennungsmodell heruntergeladen (ca. 600 MB, einige Minuten).
+1. App starten. Das Erkennungsmodell ist schon in der App enthalten.
 2. Über „Katzenklappe“ in der Seitenleiste die Testseite öffnen.
 3. Kamera auswählen und speichern.
 
@@ -23,6 +23,7 @@ Bei jedem Statuswechsel wird das Ereignis `cat_prey_guard_erkennung` ausgelöst.
 
 - Ein Standbild wird alle paar Sekunden geholt, gerechnet wird aber nur bei Bewegung im Bild (sonst einmal pro Minute).
 - Standardmäßig nutzt die Erkennung einen CPU-Kern mit niedriger Priorität.
+- Schlanke Laufzeit (ONNX Runtime, 8-Bit-Modell): rund 250 MB Arbeitsspeicher statt über 1,5 GB mit PyTorch.
 - Die Testseite zeigt Rechenzeit und Systemlast.
 
 ## Erkennung
