@@ -72,11 +72,13 @@ class RtspQuelle:
         versuch = 0
         while not stopp.is_set():
             befehl = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                      "-rtsp_transport", "tcp", "-timeout", "10000000"]
+                      "-rtsp_transport", "tcp", "-timeout", "10000000",
+                      # Manche Kameras liefern springende Zeitstempel; eigene, stetige Zeit verwenden.
+                      "-use_wallclock_as_timestamps", "1", "-fflags", "+genpts+discardcorrupt"]
             if nur_key:
                 befehl += ["-skip_frame", "nokey"]
             befehl += ["-i", quelle, "-an", "-sn", "-dn", "-vsync", "0",
-                       "-vf", "scale='min(640,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
+                       "-vf", "scale='min(640,iw)':-2,setpts=N", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
             self.status = f"verbinde mit {maskiert(url)}"
             self.verbindungen += 1
             start = time.monotonic()
