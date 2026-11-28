@@ -1,7 +1,19 @@
 configuration:
+  rtsp_url:
+    name: RTSP-Adresse der Kamera
+    description: "Ohne Zugangsdaten, z. B. rtsp://192.168.2.103:554/h264/ch1/sub/av_stream. Wenn gesetzt, hält die App genau eine Verbindung zur Kamera offen."
+  rtsp_benutzer:
+    name: RTSP-Benutzer
+    description: Bei EZVIZ meist admin.
+  rtsp_passwort:
+    name: RTSP-Passwort
+    description: Bei EZVIZ der Verifizierungscode vom Aufkleber.
+  nur_schluesselbilder:
+    name: Nur Schlüsselbilder auswerten
+    description: Spart sehr viel Rechenzeit (meist ein Bild alle 1–4 Sekunden). Ausschalten nur, wenn Katzen zu schnell durchlaufen.
   kamera_entitaet:
     name: Kamera
-    description: Kamera-Entität aus Home Assistant, z. B. camera.xyz. Kann auch auf der Testseite gewählt werden.
+    description: Nur nötig, wenn keine RTSP-Adresse gesetzt ist. Holt Standbilder über Home Assistant.
   intervall_sekunden:
     name: Abfrageintervall (Sekunden)
     description: Wie oft ein Standbild geholt wird. Gerechnet wird nur bei Bewegung.

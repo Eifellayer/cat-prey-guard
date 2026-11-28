@@ -5,6 +5,8 @@ ENV BUILD_VERSION=${BUILD_VERSION} \
     PIP_NO_CACHE_DIR=1 \
     OMP_NUM_THREADS=1
 
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+
 # Schlanke Laufzeit: ONNX Runtime statt PyTorch (deutlich weniger Arbeitsspeicher).
 RUN pip install "onnxruntime>=1.18,<2" "tokenizers>=0.19,<1" "pillow>=10" "numpy>=1.26,<3"
 

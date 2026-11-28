@@ -19,6 +19,7 @@ from PIL import Image
 
 import ha
 from detector import ANZEIGE, Detector
+from kamera import RtspQuelle, maskiert
 from seite import SEITE
 
 VERSION = os.environ.get("BUILD_VERSION", "dev")
@@ -28,6 +29,10 @@ MEDIEN = Path("/media/cat_prey_guard")
 PORT = 8099
 
 STANDARD = {
+    "rtsp_url": "",
+    "rtsp_benutzer": "admin",
+    "rtsp_passwort": "",
+    "nur_schluesselbilder": True,
     "kamera_entitaet": "",
     "intervall_sekunden": 2.0,
     "bewegungsschwelle": 4.0,
@@ -100,12 +105,41 @@ class Zustand:
                 "dauer_letzte_ms": self.dauer_letzte_ms,
                 "dauer_mittel_ms": int(self.dauer_summe_ms / self.analysen) if self.analysen else None,
                 "systemlast_1min": round(last, 2) if last is not None else None,
-                "einstellungen": einstellungen(),
+                "einstellungen": oeffentlich(einstellungen()),
+                "quelle": quelle_info(),
             }
 
 
 Z = Zustand()
 D = None
+Q = RtspQuelle()
+
+
+def oeffentlich(cfg):
+    """Einstellungen ohne Passwort, für Testseite und Protokoll."""
+    return {k: ("****" if k == "rtsp_passwort" and v else v) for k, v in cfg.items()}
+
+
+def quelle_info():
+    cfg = einstellungen()
+    if cfg["rtsp_url"]:
+        return {"art": "RTSP direkt (eine Verbindung)", "adresse": maskiert(cfg["rtsp_url"]),
+                "status": Q.status, "fehler": Q.fehler, "verbindungsaufbauten": Q.verbindungen}
+    return {"art": "Home-Assistant-Kamera", "adresse": cfg["kamera_entitaet"], "status": None, "fehler": None}
+
+
+def bild_holen(cfg, letzte_zeit):
+    """Liefert (jpeg_bytes, zeitstempel) oder (None, letzte_zeit), wenn es nichts Neues gibt."""
+    if cfg["rtsp_url"]:
+        Q.sicherstellen(cfg["rtsp_url"], cfg["rtsp_benutzer"], cfg["rtsp_passwort"], cfg["nur_schluesselbilder"])
+        roh, zeit = Q.neuestes()
+        if roh is None or zeit == letzte_zeit:
+            return None, letzte_zeit
+        return roh, zeit
+    Q.anhalten()
+    if not cfg["kamera_entitaet"]:
+        return None, letzte_zeit
+    return ha.kamerabild(cfg["kamera_entitaet"]), time.monotonic()
 
 
 def bewegung(vorher, jetzt):
@@ -173,17 +207,24 @@ def sensoren(status, ergebnis, dauer_ms, bildpfad):
 
 def schleife():
     vorher = None
+    letzte_zeit = 0.0
     while True:
         cfg = einstellungen()
         start = time.monotonic()
         try:
-            kamera = cfg["kamera_entitaet"]
-            if not kamera:
+            if not cfg["rtsp_url"] and not cfg["kamera_entitaet"]:
                 with Z.lock:
-                    Z.status = "keine Kamera gewählt"
+                    Z.status = "keine Kamera eingerichtet"
                 time.sleep(5)
                 continue
-            roh = ha.kamerabild(kamera)
+            roh, letzte_zeit_neu = bild_holen(cfg, letzte_zeit)
+            if roh is None:
+                if cfg["rtsp_url"] and Q.status != "verbunden":
+                    with Z.lock:
+                        Z.status = "Kamera: " + Q.status
+                time.sleep(0.5)
+                continue
+            letzte_zeit = letzte_zeit_neu
             bild = Image.open(io.BytesIO(roh))
             bild.load()
             klein = mini(bild)
@@ -232,7 +273,8 @@ def schleife():
             if neu:  # gleiche Meldung nicht alle paar Sekunden wiederholen
                 print("Fehler in der Erkennung:", meldung)
             time.sleep(10 if kamera_fehler else 5)
-        rest = cfg["intervall_sekunden"] - (time.monotonic() - start)
+        pause = cfg["intervall_sekunden"] if not cfg["rtsp_url"] else 0.3
+        rest = pause - (time.monotonic() - start)
         if rest > 0:
             time.sleep(rest)
 
@@ -312,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._senden(400, {"fehler": "ungültig"})
             erlaubt = {"kamera_entitaet", "bewegungsschwelle", "katzen_schwelle", "beute_schwelle", "intervall_sekunden"}
             eigene_speichern(**{k: v for k, v in werte.items() if k in erlaubt})
-            return self._senden(200, einstellungen())
+            return self._senden(200, oeffentlich(einstellungen()))
         return self._senden(404, {"fehler": "unbekannt"})
 
 
