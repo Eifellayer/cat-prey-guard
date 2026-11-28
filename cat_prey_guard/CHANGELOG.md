@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Verbindungsabbrüche bei Kameras mit springenden Zeitstempeln behoben.
+
 ## 0.3.0
 
 - Fehlalarme ohne Katze behoben: „Katze?“ und „Beute?“ sind jetzt zwei getrennte Ja/Nein-Fragen statt einer Abstimmung über alle Klassen.
