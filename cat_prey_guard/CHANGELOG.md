@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Während eines Durchgangs wird jedes ausgewertete Bild gespeichert, damit der kurze Moment mit sichtbarem Kopf nicht zwischen zwei Aufnahmen verloren geht.
+
 ## 0.4.1
 
 - Einstellbare Bildrate (Standard 3 Bilder pro Sekunde) statt nur Schlüsselbilder, damit schnelle Durchgänge erfasst werden.
