@@ -44,8 +44,8 @@ class RtspQuelle:
         self.fehler = None
         self.verbindungen = 0
 
-    def sicherstellen(self, url, benutzer, passwort, nur_schluesselbilder):
-        parameter = (url, benutzer, passwort, bool(nur_schluesselbilder))
+    def sicherstellen(self, url, benutzer, passwort, bilder_pro_sekunde):
+        parameter = (url, benutzer, passwort, float(bilder_pro_sekunde or 0))
         if parameter == self._parameter and self._thread and self._thread.is_alive():
             return
         self.anhalten()
@@ -67,7 +67,7 @@ class RtspQuelle:
             return self._bild, self._zeit
 
     def _lauf(self, parameter, stopp):
-        url, benutzer, passwort, nur_key = parameter
+        url, benutzer, passwort, rate = parameter
         quelle = url_mit_zugang(url, benutzer, passwort)
         versuch = 0
         while not stopp.is_set():
@@ -75,10 +75,11 @@ class RtspQuelle:
                       "-rtsp_transport", "tcp", "-timeout", "10000000",
                       # Manche Kameras liefern springende Zeitstempel; eigene, stetige Zeit verwenden.
                       "-use_wallclock_as_timestamps", "1", "-fflags", "+genpts+discardcorrupt"]
-            if nur_key:
+            if rate <= 0:  # nur Schlüsselbilder: sparsam, aber nur alle paar Sekunden ein Bild
                 befehl += ["-skip_frame", "nokey"]
+            filter_ = "scale='min(640,iw)':-2" if rate <= 0 else f"fps={rate:g},scale='min(640,iw)':-2"
             befehl += ["-i", quelle, "-an", "-sn", "-dn", "-fps_mode", "vfr",
-                       "-vf", "scale='min(640,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
+                       "-vf", filter_, "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
             self.status = f"verbinde mit {maskiert(url)}"
             self.verbindungen += 1
             start = time.monotonic()

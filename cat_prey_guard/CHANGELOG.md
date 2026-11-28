@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Einstellbare Bildrate (Standard 3 Bilder pro Sekunde) statt nur Schlüsselbilder, damit schnelle Durchgänge erfasst werden.
+- Während einer Bewegung werden Bilder dichter gespeichert.
+
 ## 0.4.0
 
 - Bewegungserkennung neu: gezählt wird der Anteil örtlich veränderter Bildpunkte. Wird das ganze Bild heller oder dunkler, zählt das nicht mehr als Bewegung.
