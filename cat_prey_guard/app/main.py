@@ -222,10 +222,16 @@ def schleife():
                     Z.dauer_summe_ms += dauer
                     Z.letzte_analyse = time.monotonic()
         except Exception as exc:  # noqa: BLE001
+            meldung = f"{type(exc).__name__}: {exc}"
+            kamera_fehler = "HTTP Error 404" in meldung or "URLError" in meldung or "timed out" in meldung
             with Z.lock:
-                Z.fehler = f"{type(exc).__name__}: {exc}"
-            print("Fehler in der Erkennung:", Z.fehler)
-            time.sleep(5)
+                neu = meldung != Z.fehler
+                Z.fehler = meldung
+                if kamera_fehler:
+                    Z.status = "Kamera nicht erreichbar"
+            if neu:  # gleiche Meldung nicht alle paar Sekunden wiederholen
+                print("Fehler in der Erkennung:", meldung)
+            time.sleep(10 if kamera_fehler else 5)
         rest = cfg["intervall_sekunden"] - (time.monotonic() - start)
         if rest > 0:
             time.sleep(rest)
@@ -344,7 +350,11 @@ def main():
             Z.fehler = D.fehler
         while True:
             time.sleep(3600)
-    print("Modell geladen")
+    from PIL import Image as _Bild
+    _, dauer = D.analysieren(_Bild.new("RGB", (640, 360), (90, 90, 90)))
+    print(f"Modell geladen. Testlauf: {dauer} ms je Bild, Arbeitsspeicher (MB): {speicher_info()}")
+    with Z.lock:
+        Z.status = "bereit"
     schleife()
 
 
