@@ -77,8 +77,8 @@ class RtspQuelle:
                       "-use_wallclock_as_timestamps", "1", "-fflags", "+genpts+discardcorrupt"]
             if nur_key:
                 befehl += ["-skip_frame", "nokey"]
-            befehl += ["-i", quelle, "-an", "-sn", "-dn", "-vsync", "0",
-                       "-vf", "scale='min(640,iw)':-2,setpts=N", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
+            befehl += ["-i", quelle, "-an", "-sn", "-dn", "-fps_mode", "vfr",
+                       "-vf", "scale='min(640,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
             self.status = f"verbinde mit {maskiert(url)}"
             self.verbindungen += 1
             start = time.monotonic()
