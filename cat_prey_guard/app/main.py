@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import durchgang
 import ha
 from detector import ANZEIGE, Detector
 from kamera import RtspQuelle, maskiert
@@ -44,6 +45,7 @@ STANDARD = {
     "bilder_speichern": True,
     "bewegung_sammeln": True,
     "max_bilder": 3000,
+    "klappe_seite": "rechts",
 }
 
 # Spätestens so oft wird auch ohne Bewegung analysiert, damit der Status zurückfällt.
@@ -57,6 +59,11 @@ RUHE_FUER_LERNEN_S = 60
 LERNEN_ABSTAND_S = 300
 # Sensoren nur bei Änderung oder spätestens so oft aktualisieren.
 SENSOR_MAX_ALTER_S = 60
+# Durchgänge: Vergleichsbild nach so viel Ruhe erneuern, Durchgang nach so viel Ruhe abschließen.
+RUHE_FUER_VERGLEICH_S = 5
+DURCHGANG_ENDE_S = 3
+DURCHGAENGE = Path("/data/durchgaenge.json")
+DURCHGAENGE_MAX = 100
 
 
 def einstellungen():
@@ -107,6 +114,16 @@ class Zustand:
         self.letzte_bewegung = time.monotonic()
         self.grau = None
         self.umschalt_bis = 0.0
+        self.ruhebild = None
+        self.dg_punkte = []
+        self.dg_ref = None
+        self.dg_start = None
+        self.dg_katzenbilder = 0
+        self.dg_beutebilder = 0
+        try:
+            self.durchgaenge = json.loads(DURCHGAENGE.read_text())
+        except (OSError, ValueError):
+            self.durchgaenge = []
 
     def als_dict(self):
         with self.lock:
@@ -283,8 +300,13 @@ def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
     name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_")
     (ordner / f"{name}.jpg").write_bytes(bild_bytes)
     (ordner / f"{name}.json").write_text(json.dumps({"zeit": jetzt.isoformat(), "status": status, **ergebnis}))
-    aufraeumen(cfg["max_bilder"])
+    ZAEHLER["gespeichert"] += 1
+    if ZAEHLER["gespeichert"] % 200 == 1:  # nicht bei jedem Bild das ganze Archiv durchzählen
+        aufraeumen(cfg["max_bilder"])
     return str((ordner / f"{name}.jpg").relative_to(MEDIEN))
+
+
+ZAEHLER = {"gespeichert": 0}
 
 
 def aufraeumen(maximal):
@@ -292,6 +314,73 @@ def aufraeumen(maximal):
     for alt in bilder[: max(0, len(bilder) - maximal)]:
         alt.unlink(missing_ok=True)
         alt.with_suffix(".json").unlink(missing_ok=True)
+
+
+def durchgang_abschliessen(cfg):
+    """Wertet die gesammelten Bilder eines Durchgangs aus und meldet Richtung und Eckdaten."""
+    punkte, start = Z.dg_punkte, Z.dg_start
+    katzenbilder, beutebilder = Z.dg_katzenbilder, Z.dg_beutebilder
+    Z.dg_punkte, Z.dg_ref, Z.dg_start, Z.dg_katzenbilder, Z.dg_beutebilder = [], None, None, 0, 0
+    erg = durchgang.auswerten(punkte, cfg["klappe_seite"])
+    if erg is None or katzenbilder == 0:
+        return
+    ende = dt.datetime.now()
+    erg.update({"zeit": start.isoformat(timespec="seconds"),
+                "dauer_s": round(max(0.0, (ende - start).total_seconds() - DURCHGANG_ENDE_S), 1),
+                "katzenbilder": katzenbilder, "beutebilder": beutebilder})
+    with Z.lock:
+        Z.durchgaenge = (Z.durchgaenge + [erg])[-DURCHGAENGE_MAX:]
+        liste = list(Z.durchgaenge)
+    try:
+        DURCHGAENGE.write_text(json.dumps(liste))
+    except OSError:
+        pass
+    ha.zustand_setzen("sensor.cat_prey_guard_durchgang", erg["richtung"],
+                      {"friendly_name": "Katzenklappe letzter Durchgang", "icon": "mdi:swap-horizontal",
+                       "modus": "Schattenmodus", **erg})
+    ha.ereignis("cat_prey_guard_durchgang", erg)
+    print(f"Durchgang: {erg['richtung']} ({erg['bilder']} Bilder, {erg['dauer_s']} s)", flush=True)
+
+
+def durchgang_test(ordner):
+    """Wertet gespeicherte Bilder eines Tages nachträglich aus. Vergleichsbild ist das aktuelle Kamerabild."""
+    with Z.lock:
+        roh = Z.letztes_bild
+    if not roh:
+        return {"fehler": "noch kein Bild"}
+    cfg = einstellungen()
+    ruhe = mini(ausschnitt(Image.open(io.BytesIO(roh)), cfg["ausschnitt"]))
+    dateien = []
+    for basis in (MEDIEN / ordner, MEDIEN / "bewegung" / ordner):
+        if basis.resolve() != MEDIEN.resolve() and MEDIEN.resolve() in basis.resolve().parents and basis.is_dir():
+            dateien += list(basis.glob("*.jpg"))
+    eintraege = []
+    for p in dateien:
+        try:
+            t = int(p.name[0:2]) * 3600 + int(p.name[2:4]) * 60 + int(p.name[4:6]) + int(p.name[7:10]) / 1000
+        except ValueError:
+            continue
+        eintraege.append((t, p))
+    eintraege.sort()
+    gruppen, letzte = [], None
+    for t, p in eintraege:
+        if letzte is None or t - letzte > DURCHGANG_ENDE_S + 1:
+            gruppen.append([])
+        gruppen[-1].append((t, p))
+        letzte = t
+    ausgabe = []
+    for g in gruppen:
+        punkte = []
+        for _, p in g:
+            try:
+                punkte.append(durchgang.lage(mini(ausschnitt(Image.open(p), cfg["ausschnitt"])), ruhe))
+            except OSError:
+                pass
+        erg = durchgang.auswerten(punkte, cfg["klappe_seite"]) or {"richtung": None}
+        erg["von"], erg["bis"], erg["dateien"] = g[0][1].name[:6], g[-1][1].name[:6], len(g)
+        erg["verlauf"] = [[round(f, 0), None if x is None else round(x, 2), round(h, 1)] for f, x, h in punkte]
+        ausgabe.append(erg)
+    return ausgabe
 
 
 def sensoren(status, ergebnis, dauer_ms, bildpfad):
@@ -364,9 +453,19 @@ def schleife():
             Z.grau = grau
             if jetzt0 < Z.umschalt_bis:
                 diff = 0.0
+                Z.ruhebild = None
             if diff >= cfg["bewegungsschwelle"]:
                 Z.letzte_bewegung = jetzt0
             ruhig = jetzt0 - Z.letzte_bewegung
+            if diff >= cfg["bewegungsschwelle"] and Z.ruhebild is not None:
+                if not Z.dg_punkte:
+                    Z.dg_start, Z.dg_ref = dt.datetime.now(), Z.ruhebild
+                Z.dg_punkte.append(durchgang.lage(klein, Z.dg_ref))
+            elif Z.dg_punkte and ruhig >= DURCHGANG_ENDE_S:
+                durchgang_abschliessen(cfg)
+            elif (not Z.dg_punkte and ruhig >= RUHE_FUER_VERGLEICH_S and jetzt0 >= Z.umschalt_bis
+                  and (Z.ruhebild is None or Z.status == "keine Katze")):
+                Z.ruhebild = klein
             faellig = jetzt0 - Z.letzte_analyse > HERZSCHLAG_S
             lernen = ruhig >= RUHE_FUER_LERNEN_S and jetzt0 - H.letztes_lernen > LERNEN_ABSTAND_S
             if diff < cfg["bewegungsschwelle"] and not faellig and not lernen:
@@ -385,6 +484,9 @@ def schleife():
                         H.letztes_lernen = jetzt0
                 ergebnis["bewegung"] = round(diff, 2)
                 status = status_aus(ergebnis, cfg)
+                if Z.dg_punkte:
+                    Z.dg_katzenbilder += status != "keine Katze"
+                    Z.dg_beutebilder += status == "Katze mit Beute"
                 bildpfad = None
                 jetzt = time.monotonic()
                 geaendert = status != Z.letzter_status_gesendet
@@ -452,6 +554,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._senden(200, SEITE, "text/html; charset=utf-8")
         if pfad == "/api/zustand":
             return self._senden(200, Z.als_dict())
+        if pfad == "/api/durchgaenge":
+            with Z.lock:
+                return self._senden(200, list(reversed(Z.durchgaenge)))
+        if pfad == "/api/durchgang_test":
+            from urllib.parse import parse_qs, urlparse
+            ordner = parse_qs(urlparse(self.path).query).get("ordner", [dt.date.today().isoformat()])[0]
+            return self._senden(200, durchgang_test(ordner))
         if pfad == "/api/kameras":
             return self._senden(200, ha.kameras())
         if pfad == "/bild.jpg":

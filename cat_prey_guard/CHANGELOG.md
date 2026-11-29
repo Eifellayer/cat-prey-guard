@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Durchgänge: zusammenhängende Bewegung wird zu einem Ereignis gebündelt und die Richtung (rein, raus, unklar) geschätzt. Neuer Sensor für den letzten Durchgang und ein Ereignis je Durchgang. Reine Beobachtung, es wird nichts gesteuert.
+- Neue Einstellung für die Seite der Klappe im Bild.
+- Archiv wird nicht mehr bei jedem Bild komplett durchgezählt.
+
 ## 0.4.2
 
 - Während eines Durchgangs wird jedes ausgewertete Bild gespeichert, damit der kurze Moment mit sichtbarem Kopf nicht zwischen zwei Aufnahmen verloren geht.
