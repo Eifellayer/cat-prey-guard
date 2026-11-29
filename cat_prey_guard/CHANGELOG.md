@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Richtung eines Durchgangs wird aus der Lage zu Beginn und am Ende bestimmt statt aus dem Mittel aller Bilder. Kurze Pausen innerhalb eines Durchgangs teilen ihn nicht mehr.
+
 ## 0.5.0
 
 - Durchgänge: zusammenhängende Bewegung wird zu einem Ereignis gebündelt und die Richtung (rein, raus, unklar) geschätzt. Neuer Sensor für den letzten Durchgang und ein Ereignis je Durchgang. Reine Beobachtung, es wird nichts gesteuert.
