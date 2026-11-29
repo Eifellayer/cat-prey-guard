@@ -337,7 +337,9 @@ def durchgang_abschliessen(cfg):
         pass
     ha.zustand_setzen("sensor.cat_prey_guard_durchgang", erg["richtung"],
                       {"friendly_name": "Katzenklappe letzter Durchgang", "icon": "mdi:swap-horizontal",
-                       "modus": "Schattenmodus", **erg})
+                       "modus": "Schattenmodus", **erg,
+                       "letzte": [{k: d.get(k) for k in ("zeit", "richtung", "dauer_s", "bilder", "beutebilder")}
+                                  for d in reversed(liste[-10:])]})
     ha.ereignis("cat_prey_guard_durchgang", erg)
     print(f"Durchgang: {erg['richtung']} ({erg['bilder']} Bilder, {erg['dauer_s']} s)", flush=True)
 

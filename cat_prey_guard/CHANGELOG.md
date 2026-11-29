@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Der Sensor für den letzten Durchgang enthält zusätzlich eine Liste der letzten zehn Durchgänge.
+
 ## 0.5.1
 
 - Richtung eines Durchgangs wird aus der Lage zu Beginn und am Ende bestimmt statt aus dem Mittel aller Bilder. Kurze Pausen innerhalb eines Durchgangs teilen ihn nicht mehr.
