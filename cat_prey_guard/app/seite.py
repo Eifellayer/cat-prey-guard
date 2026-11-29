@@ -25,6 +25,7 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
 #testergebnis img{max-width:100%;border-radius:8px;margin-top:8px}
 </style></head><body>
 <h1>Cat Prey Guard <span class="hinweis" id="version"></span></h1>
+<p class="hinweis" id="k2zeile" style="display:none"><a href="k2/">Zur zweiten Kamera</a></p>
 <div class="hinweis">Schattenmodus: Es wird nur erkannt und protokolliert, die Klappe wird nicht gesteuert.</div>
 
 <div class="raster">
@@ -85,6 +86,8 @@ let geladen=false;
 async function zustand(){
  try{
   const z=await (await fetch("api/zustand")).json();
+  if(z.kamera==="1"&&z.kamera2_eingerichtet){$("k2zeile").style.display="block";}
+  if(z.kamera!=="1"){$("version").textContent="Kamera "+z.kamera;}
   $("version").textContent="v"+z.version;
   $("status").textContent=z.status; $("status").className=statusklasse(z.status);
   $("klassen").innerHTML=z.ergebnis?balken(z.ergebnis.klassen):"";

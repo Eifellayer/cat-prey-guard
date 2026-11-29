@@ -16,7 +16,7 @@ MIN_FLAECHE = 3.0
 MIN_BILDER = 4
 MIN_FLAECHE_MAX = 15.0
 # Mindestabstand zwischen Anfangs- und Endlage (Anteil der Bildbreite) für eine klare Richtung.
-MIN_WEG = 0.08
+MIN_WEG = 0.06
 # Bilder am Anfang zählen als Einstieg, solange höchstens so viel Fläche verändert ist.
 ANFANG_MAX_FLAECHE = 30.0
 # Bilder am Ende zählen ab so viel veränderter Fläche.
