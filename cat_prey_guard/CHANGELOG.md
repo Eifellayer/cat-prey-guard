@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Zweite Kamera: optional eine weitere RTSP-Adresse. Sie wird getrennt ausgewertet, mit eigenem leeren Bild, eigenem Bildausschnitt, eigenem Archivordner, eigenen Sensoren und eigener Testseite. Ohne eingetragene Adresse läuft alles wie bisher.
+- Passwörter aller Kameras werden in der Zustandsanzeige maskiert.
+- Richtung eines Durchgangs wird schon bei etwas kürzerem Weg im Bild als eindeutig gewertet.
+
 ## 0.5.3
 
 - Durchgänge: überstrahlte Bildstellen werden nicht mehr mitgewertet. Regelt die Kamera die Belichtung nach, verfälscht das die Richtung nicht mehr.

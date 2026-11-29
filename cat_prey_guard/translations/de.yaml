@@ -50,3 +50,15 @@ configuration:
   klappe_seite:
     name: Seite der Klappe im Bild
     description: Auf welcher Bildseite die Klappe liegt. Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt.
+  rtsp_url_2:
+    name: Zweite Kamera – RTSP-Adresse
+    description: "Leer lassen, wenn es nur eine Kamera gibt. Ohne Zugangsdaten eintragen. Die zweite Kamera wird getrennt ausgewertet und hat eine eigene Testseite."
+  rtsp_benutzer_2:
+    name: Zweite Kamera – RTSP-Benutzer
+    description: Benutzername für den lokalen Zugriff auf die zweite Kamera.
+  rtsp_passwort_2:
+    name: Zweite Kamera – RTSP-Passwort
+    description: Passwort für den lokalen Zugriff auf die zweite Kamera.
+  klappe_seite_2:
+    name: Zweite Kamera – Seite der Klappe im Bild
+    description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt.

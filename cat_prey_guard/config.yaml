@@ -1,5 +1,5 @@
 name: Cat Prey Guard
-version: "0.5.3"
+version: "0.6.0"
 slug: cat_prey_guard
 description: "Beuteerkennung an der Katzenklappe, lokal (Schattenmodus)"
 url: https://github.com/Eifellayer/cat-prey-guard
@@ -32,6 +32,10 @@ options:
   bewegung_sammeln: true
   max_bilder: 3000
   klappe_seite: rechts
+  rtsp_url_2: ""
+  rtsp_benutzer_2: ""
+  rtsp_passwort_2: ""
+  klappe_seite_2: rechts
 schema:
   rtsp_url: str?
   rtsp_benutzer: str?
@@ -48,5 +52,9 @@ schema:
   bewegung_sammeln: bool
   max_bilder: int(10,100000)
   klappe_seite: list(rechts|links)?
+  rtsp_url_2: str?
+  rtsp_benutzer_2: str?
+  rtsp_passwort_2: password?
+  klappe_seite_2: list(rechts|links)?
   ausschnitt: str?
   hintergrund_schwelle: float(0.5,1)?

@@ -25,9 +25,16 @@ from seite import SEITE
 
 VERSION = os.environ.get("BUILD_VERSION", "dev")
 OPTIONEN = Path("/data/options.json")
-EIGENE = Path("/data/einstellungen.json")
-MEDIEN = Path("/media/cat_prey_guard")
-PORT = 8099
+# Jede Kamera läuft als eigener Prozess mit eigenem Zustand. Kamera 1 ist der Hauptprozess mit der
+# Testseite, Kamera 2 wird von ihm gestartet und ist über den Pfad /k2/ erreichbar.
+KAMERA = os.environ.get("CPG_KAMERA", "1")
+ZUSATZ = "" if KAMERA == "1" else "_" + KAMERA
+EIGENE = Path(f"/data/einstellungen{ZUSATZ}.json")
+MEDIEN = Path("/media/cat_prey_guard") if KAMERA == "1" else Path("/media/cat_prey_guard") / ("kamera" + KAMERA)
+PORT = 8099 if KAMERA == "1" else 8098
+PORT_KAMERA_2 = 8098
+# Diese Einstellungen gibt es je Kamera; für Kamera 2 heißen sie in der Konfiguration mit Endung _2.
+JE_KAMERA = ("rtsp_url", "rtsp_benutzer", "rtsp_passwort", "klappe_seite")
 
 STANDARD = {
     "rtsp_url": "",
@@ -50,7 +57,7 @@ STANDARD = {
 
 # Spätestens so oft wird auch ohne Bewegung analysiert, damit der Status zurückfällt.
 HERZSCHLAG_S = 60
-HINTERGRUND = Path("/data/hintergrund.npy")
+HINTERGRUND = Path(f"/data/hintergrund{ZUSATZ}.npy")
 HINTERGRUND_MAX = 30
 # Im Sammelmodus Bilder weglassen, die praktisch dem leeren Bild entsprechen.
 SAMMELN_MAX_AEHNLICHKEIT = 0.98
@@ -62,17 +69,30 @@ SENSOR_MAX_ALTER_S = 60
 # Durchgänge: Vergleichsbild nach so viel Ruhe erneuern, Durchgang nach so viel Ruhe abschließen.
 RUHE_FUER_VERGLEICH_S = 5
 DURCHGANG_ENDE_S = 8
-DURCHGAENGE = Path("/data/durchgaenge.json")
+DURCHGAENGE = Path(f"/data/durchgaenge{ZUSATZ}.json")
 DURCHGAENGE_MAX = 100
+
+
+def optionen_roh():
+    try:
+        return json.loads(OPTIONEN.read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def einstellungen():
     werte = dict(STANDARD)
-    for datei in (OPTIONEN, EIGENE):
-        try:
-            werte.update({k: v for k, v in json.loads(datei.read_text()).items() if v not in ("", None)})
-        except (OSError, ValueError):
-            pass
+    roh = optionen_roh()
+    if KAMERA != "1":
+        # Für die weitere Kamera gelten ihre eigenen Zugangswerte; ohne eigene Adresse bleibt sie aus.
+        eigene = {k: roh.get(k + ZUSATZ) for k in JE_KAMERA}
+        roh = {k: v for k, v in roh.items() if not k.startswith(JE_KAMERA) and k not in ("kamera_entitaet", "ausschnitt")}
+        roh.update(eigene)
+    werte.update({k: v for k, v in roh.items() if v not in ("", None)})
+    try:
+        werte.update({k: v for k, v in json.loads(EIGENE.read_text()).items() if v not in ("", None)})
+    except (OSError, ValueError):
+        pass
     return werte
 
 
@@ -147,6 +167,8 @@ class Zustand:
                 "einstellungen": oeffentlich(einstellungen()),
                 "quelle": quelle_info(),
                 "hintergrund_bilder": len(H.liste),
+                "kamera": KAMERA,
+                "kamera2_eingerichtet": bool(optionen_roh().get("rtsp_url_2")),
             }
 
 
@@ -198,7 +220,7 @@ Q = RtspQuelle()
 
 def oeffentlich(cfg):
     """Einstellungen ohne Passwort, für Testseite und Protokoll."""
-    return {k: ("****" if k == "rtsp_passwort" and v else v) for k, v in cfg.items()}
+    return {k: ("****" if "passwort" in k and v else v) for k, v in cfg.items()}
 
 
 def quelle_info():
@@ -322,6 +344,9 @@ def aufraeumen(maximal):
         alt.with_suffix(".json").unlink(missing_ok=True)
 
 
+NAME_VORN = "Katzenklappe " if KAMERA == "1" else f"Katzenklappe Kamera {KAMERA} "
+
+
 def durchgang_abschliessen(cfg):
     """Wertet die gesammelten Bilder eines Durchgangs aus und meldet Richtung und Eckdaten."""
     punkte, start = Z.dg_punkte, Z.dg_start
@@ -341,12 +366,12 @@ def durchgang_abschliessen(cfg):
         DURCHGAENGE.write_text(json.dumps(liste))
     except OSError:
         pass
-    ha.zustand_setzen("sensor.cat_prey_guard_durchgang", erg["richtung"],
-                      {"friendly_name": "Katzenklappe letzter Durchgang", "icon": "mdi:swap-horizontal",
-                       "modus": "Schattenmodus", **erg,
+    ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_durchgang", erg["richtung"],
+                      {"friendly_name": NAME_VORN + "letzter Durchgang", "icon": "mdi:swap-horizontal",
+                       "modus": "Schattenmodus", "kamera": KAMERA, **erg,
                        "letzte": [{k: d.get(k) for k in ("zeit", "richtung", "dauer_s", "bilder", "beutebilder")}
                                   for d in reversed(liste[-10:])]})
-    ha.ereignis("cat_prey_guard_durchgang", erg)
+    ha.ereignis("cat_prey_guard_durchgang", {"kamera": KAMERA, **erg})
     print(f"Durchgang: {erg['richtung']} ({erg['bilder']} Bilder, {erg['dauer_s']} s)", flush=True)
 
 
@@ -393,7 +418,7 @@ def durchgang_test(ordner):
 
 def sensoren(status, ergebnis, dauer_ms, bildpfad):
     attr = {
-        "friendly_name": "Katzenklappe Erkennung",
+        "friendly_name": NAME_VORN + "Erkennung",
         "icon": "mdi:cat",
         "katze": ergebnis["katze"],
         "beute": ergebnis["beute"],
@@ -403,23 +428,23 @@ def sensoren(status, ergebnis, dauer_ms, bildpfad):
         "letztes_bild": bildpfad,
         "modus": "Schattenmodus",
     }
-    ha.zustand_setzen("sensor.cat_prey_guard_status", status, attr)
+    ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_status", status, attr)
     ha.zustand_setzen(
-        "sensor.cat_prey_guard_beute",
+        f"sensor.cat_prey_guard{ZUSATZ}_beute",
         round(ergebnis["beute"] * 100 if ergebnis["katze"] else 0, 1),
-        {"friendly_name": "Katzenklappe Beute-Wahrscheinlichkeit", "unit_of_measurement": "%",
+        {"friendly_name": NAME_VORN + "Beute-Wahrscheinlichkeit", "unit_of_measurement": "%",
          "state_class": "measurement", "icon": "mdi:rodent"},
     )
     ha.zustand_setzen(
-        "sensor.cat_prey_guard_katze",
+        f"sensor.cat_prey_guard{ZUSATZ}_katze",
         round(ergebnis["katze"] * 100, 1),
-        {"friendly_name": "Katzenklappe Katzen-Wahrscheinlichkeit", "unit_of_measurement": "%",
+        {"friendly_name": NAME_VORN + "Katzen-Wahrscheinlichkeit", "unit_of_measurement": "%",
          "state_class": "measurement", "icon": "mdi:cat"},
     )
     ha.zustand_setzen(
-        "sensor.cat_prey_guard_rechenzeit",
+        f"sensor.cat_prey_guard{ZUSATZ}_rechenzeit",
         dauer_ms,
-        {"friendly_name": "Katzenklappe Rechenzeit", "unit_of_measurement": "ms",
+        {"friendly_name": NAME_VORN + "Rechenzeit", "unit_of_measurement": "ms",
          "state_class": "measurement", "icon": "mdi:timer-outline"},
     )
 
@@ -517,7 +542,7 @@ def schleife():
                     sensoren(status, ergebnis, dauer, bildpfad)
                     Z.letzter_sensor = jetzt
                 if geaendert:
-                    ha.ereignis("cat_prey_guard_erkennung", {"status": status, "vorher": Z.letzter_status_gesendet,
+                    ha.ereignis("cat_prey_guard_erkennung", {"kamera": KAMERA, "status": status, "vorher": Z.letzter_status_gesendet,
                                                             "katze": ergebnis["katze"], "beute": ergebnis["beute"],
                                                             "bild": bildpfad})
                     Z.letzter_status_gesendet = status
@@ -561,8 +586,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(inhalt)
 
+    def _weiter(self, methode, daten=None):
+        """Reicht Anfragen unter /k2/ an den Prozess der zweiten Kamera durch."""
+        import urllib.error
+        import urllib.request
+        ziel = f"http://127.0.0.1:{PORT_KAMERA_2}/" + self.path[len("/k2/"):]
+        try:
+            anfrage = urllib.request.Request(ziel, data=daten if methode == "POST" else None, method=methode)
+            with urllib.request.urlopen(anfrage, timeout=30) as antwort:
+                return self._senden(antwort.status, antwort.read(), antwort.headers.get("Content-Type", "application/json"))
+        except urllib.error.HTTPError as exc:
+            return self._senden(exc.code, exc.read(), exc.headers.get("Content-Type", "application/json"))
+        except (urllib.error.URLError, OSError):
+            return self._senden(503, {"fehler": "Kamera 2 läuft nicht (keine Adresse eingetragen?)"})
+
     def do_GET(self):
         pfad = self.path.split("?")[0]
+        if KAMERA == "1" and pfad == "/k2":
+            self.send_response(302)
+            self.send_header("Location", "k2/")
+            self.end_headers()
+            return None
+        if KAMERA == "1" and pfad.startswith("/k2/"):
+            return self._weiter("GET")
         if pfad in ("/", ""):
             return self._senden(200, SEITE, "text/html; charset=utf-8")
         if pfad == "/api/zustand":
@@ -625,6 +671,8 @@ class Handler(BaseHTTPRequestHandler):
         if laenge > 20_000_000:
             return self._senden(413, {"fehler": "Bild zu groß"})
         daten = self.rfile.read(laenge)
+        if KAMERA == "1" and pfad.startswith("/k2/"):
+            return self._weiter("POST", daten)
         if pfad == "/api/pruefen":
             if not D.bereit:
                 return self._senden(503, {"fehler": "Modell lädt noch"})
@@ -691,6 +739,26 @@ def speicher_info():
         return {}
 
 
+def kamera2_betreiben():
+    """Startet den Prozess für die zweite Kamera, solange eine Adresse eingetragen ist, und hält ihn am Laufen."""
+    import subprocess
+    import sys
+    prozess, pause = None, 5
+    while True:
+        gewollt = bool(optionen_roh().get("rtsp_url_2"))
+        if gewollt and (prozess is None or prozess.poll() is not None):
+            if prozess is not None:
+                print(f"Prozess für Kamera 2 beendet (Code {prozess.returncode}), Neustart in {pause} s", flush=True)
+                time.sleep(pause)
+                pause = min(pause * 2, 300)
+            prozess = subprocess.Popen([sys.executable, "-u", "/app/main.py"], env={**os.environ, "CPG_KAMERA": "2"})
+            print("Prozess für Kamera 2 gestartet", flush=True)
+        elif not gewollt and prozess is not None and prozess.poll() is None:
+            prozess.terminate()
+            prozess = None
+        time.sleep(15)
+
+
 def main():
     global D
     import faulthandler
@@ -704,7 +772,9 @@ def main():
     D = Detector(cfg["rechenkerne"])
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"Cat Prey Guard {VERSION} gestartet, Testseite auf Port {PORT}")
+    if KAMERA == "1":
+        threading.Thread(target=kamera2_betreiben, daemon=True).start()
+    print(f"Cat Prey Guard {VERSION} gestartet (Kamera {KAMERA}), Testseite auf Port {PORT}", flush=True)
     with Z.lock:
         Z.status = "lädt Modell (beim ersten Start einige Minuten)"
     try:
