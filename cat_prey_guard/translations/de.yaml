@@ -47,3 +47,6 @@ configuration:
   max_bilder:
     name: Maximale Bildanzahl
     description: Ältere Bilder werden automatisch gelöscht.
+  klappe_seite:
+    name: Seite der Klappe im Bild
+    description: Auf welcher Bildseite die Klappe liegt. Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt.
