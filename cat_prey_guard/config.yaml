@@ -50,6 +50,3 @@ schema:
   klappe_seite: list(rechts|links)?
   ausschnitt: str?
   hintergrund_schwelle: float(0.5,1)?
-  klappe_seite:
-    name: Seite der Klappe im Bild
-    description: Auf welcher Bildseite die Klappe liegt. Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt.
