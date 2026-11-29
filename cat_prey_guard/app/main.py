@@ -61,7 +61,7 @@ LERNEN_ABSTAND_S = 300
 SENSOR_MAX_ALTER_S = 60
 # Durchgänge: Vergleichsbild nach so viel Ruhe erneuern, Durchgang nach so viel Ruhe abschließen.
 RUHE_FUER_VERGLEICH_S = 5
-DURCHGANG_ENDE_S = 3
+DURCHGANG_ENDE_S = 8
 DURCHGAENGE = Path("/data/durchgaenge.json")
 DURCHGAENGE_MAX = 100
 

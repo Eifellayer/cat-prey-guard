@@ -16,7 +16,14 @@ MIN_FLAECHE = 3.0
 MIN_BILDER = 4
 MIN_FLAECHE_MAX = 15.0
 # Mindestabstand zwischen Anfangs- und Endlage (Anteil der Bildbreite) für eine klare Richtung.
-MIN_WEG = 0.15
+MIN_WEG = 0.08
+# Bilder am Anfang zählen als Einstieg, solange höchstens so viel Fläche verändert ist.
+ANFANG_MAX_FLAECHE = 30.0
+# Bilder am Ende zählen ab so viel veränderter Fläche.
+ENDE_MIN_FLAECHE = 10.0
+# Ist der Weg nicht eindeutig, entscheidet die Lage am Anfang: nahe der Klappe oder weit davon entfernt.
+START_KLAPPE = 0.65
+START_FERN = 0.45
 # Ab diesem Helligkeitswert gilt ein Bildpunkt als sehr hell (weißes Fell im Infrarotbild).
 HELL = 215
 
@@ -40,20 +47,25 @@ def auswerten(punkte, klappe_seite="rechts"):
     gut = [(f, x, h) for f, x, h in punkte if x is not None and f >= MIN_FLAECHE]
     if len(gut) < MIN_BILDER or max(f for f, _, _ in gut) < MIN_FLAECHE_MAX:
         return None
-    n = max(1, min(3, len(gut) // 3))
-
-    def mittel(teil):
-        gewicht = sum(f for f, _, _ in teil)
-        return sum(f * x for f, x, _ in teil) / gewicht
-
-    x_start, x_ende = mittel(gut[:n]), mittel(gut[-n:])
+    # Anfang: die ersten Bilder, solange das Tier erst einen kleinen Teil des Bildes einnimmt.
+    # Dort sieht man am besten, von welcher Seite es kommt.
+    anfang = [x for f, x, _ in gut[:2] if f < ANFANG_MAX_FLAECHE] or [gut[0][1]]
+    x_start = sum(anfang) / len(anfang)
+    # Ende: die letzten Bilder mit nennenswerter Fläche (ohne den letzten kleinen Rest).
+    ende = [x for f, x, _ in gut if f >= ENDE_MIN_FLAECHE][-3:] or [gut[-1][1]]
+    x_ende = sum(ende) / len(ende)
     weg = x_ende - x_start
+    lage_start = x_start
     if klappe_seite == "links":
-        weg = -weg
+        weg, lage_start = -weg, 1.0 - x_start
     if weg >= MIN_WEG:
         richtung = "rein"
     elif weg <= -MIN_WEG:
         richtung = "raus"
+    elif lage_start >= START_KLAPPE:
+        richtung = "raus"
+    elif lage_start <= START_FERN:
+        richtung = "rein"
     else:
         richtung = "unklar"
     return {
