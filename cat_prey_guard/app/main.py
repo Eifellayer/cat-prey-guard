@@ -32,6 +32,8 @@ ZUSATZ = "" if KAMERA == "1" else "_" + KAMERA
 EIGENE = Path(f"/data/einstellungen{ZUSATZ}.json")
 MEDIEN = Path("/media/cat_prey_guard") if KAMERA == "1" else Path("/media/cat_prey_guard") / ("kamera" + KAMERA)
 PORT = 8099 if KAMERA == "1" else 8098
+# Lieblingsbilder liegen außerhalb des Archivs, damit das Aufräumen sie nie löscht.
+BESTOF = Path("/media/cat_prey_guard_bestof")
 PORT_KAMERA_2 = 8098
 # Diese Einstellungen gibt es je Kamera; für Kamera 2 heißen sie in der Konfiguration mit Endung _2.
 JE_KAMERA = ("rtsp_url", "rtsp_benutzer", "rtsp_passwort", "klappe_seite")
@@ -182,6 +184,44 @@ def archiv_dateien(ordner, offset, anzahl):
         return []
     alle = sorted(basis.rglob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
     return alle[offset:offset + anzahl]
+
+
+def bestof_liste():
+    """Lieblingsbilder, neueste zuerst."""
+    liste = []
+    for p in sorted(BESTOF.glob("*.jpg"), key=lambda x: x.name, reverse=True):
+        try:
+            d = json.loads(p.with_suffix(".json").read_text())
+        except (OSError, ValueError):
+            d = {}
+        liste.append({"name": p.name, "titel": d.get("titel", ""), "zeit": d.get("zeit", ""), "quelle": d.get("quelle", "")})
+    return liste
+
+
+def bestof_hinzufuegen(bild, titel):
+    """Kopiert ein Archivbild in die Lieblingsbilder. Gibt den neuen Dateinamen zurück oder None."""
+    quelle = (MEDIEN / bild).resolve()
+    if MEDIEN.resolve() not in quelle.parents or quelle.suffix != ".jpg" or not quelle.exists():
+        return None
+    try:
+        zeit = json.loads(quelle.with_suffix(".json").read_text()).get("zeit", "")
+    except (OSError, ValueError):
+        zeit = ""
+    BESTOF.mkdir(parents=True, exist_ok=True)
+    name = (quelle.parent.name + "_" + quelle.stem).replace("-", "")[:60] + (f"_k{KAMERA}" if KAMERA != "1" else "") + ".jpg"
+    ziel = BESTOF / name
+    ziel.write_bytes(quelle.read_bytes())
+    ziel.with_suffix(".json").write_text(json.dumps({"titel": str(titel)[:80], "zeit": zeit, "quelle": bild, "kamera": KAMERA}))
+    return name
+
+
+def bestof_entfernen(name):
+    ziel = (BESTOF / str(name)).resolve()
+    if ziel.parent != BESTOF.resolve() or ziel.suffix != ".jpg":
+        return False
+    ziel.unlink(missing_ok=True)
+    ziel.with_suffix(".json").unlink(missing_ok=True)
+    return True
 
 
 def archiv_bild():
@@ -648,6 +688,13 @@ class Handler(BaseHTTPRequestHandler):
         if pfad == "/archiv.jpg":
             roh = archiv_bild()
             return self._senden(200, roh, "image/jpeg") if roh else self._senden(404, {"fehler": "nichts gewählt"})
+        if pfad == "/api/bestof":
+            return self._senden(200, bestof_liste())
+        if pfad.startswith("/bestof/"):
+            ziel = (BESTOF / pfad[len("/bestof/"):]).resolve()
+            if ziel.parent == BESTOF.resolve() and ziel.suffix == ".jpg" and ziel.exists():
+                return self._senden(200, ziel.read_bytes(), "image/jpeg")
+            return self._senden(404, {"fehler": "nicht gefunden"})
         if pfad == "/api/ereignisse":
             liste = []
             for j in sorted(MEDIEN.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
@@ -707,6 +754,18 @@ class Handler(BaseHTTPRequestHandler):
                               "aehnlichkeit": d.get("hintergrund_aehnlichkeit"), "bewegung": d.get("bewegung")})
             gesamt = len(list((MEDIEN / str(w.get("ordner", ""))).rglob("*.jpg"))) if dateien else 0
             return self._senden(200, {"gesamt": gesamt, "bilder": liste})
+        if pfad in ("/api/bestof", "/api/bestof_entfernen"):
+            try:
+                w = json.loads(daten or b"{}")
+            except ValueError:
+                return self._senden(400, {"fehler": "ungültig"})
+            if pfad == "/api/bestof":
+                name = bestof_hinzufuegen(str(w.get("bild", "")), w.get("titel", ""))
+                if not name:
+                    return self._senden(404, {"fehler": "Bild nicht gefunden"})
+            elif not bestof_entfernen(w.get("name", "")):
+                return self._senden(400, {"fehler": "ungültiger Name"})
+            return self._senden(200, bestof_liste())
         if pfad == "/api/hintergrund":
             with Z.lock:
                 roh = Z.letztes_bild

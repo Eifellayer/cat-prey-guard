@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Lieblingsbilder: Archivbilder lassen sich in einen eigenen Ordner kopieren, den das automatische Aufräumen nicht löscht. Abrufbar als Liste und einzeln als Bild, auch für Dashboards über die Medienbibliothek.
+
 ## 0.6.0
 
 - Zweite Kamera: optional eine weitere RTSP-Adresse. Sie wird getrennt ausgewertet, mit eigenem leeren Bild, eigenem Bildausschnitt, eigenem Archivordner, eigenen Sensoren und eigener Testseite. Ohne eingetragene Adresse läuft alles wie bisher.
