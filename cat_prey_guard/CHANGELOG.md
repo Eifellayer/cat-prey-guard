@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- Durchgänge: überstrahlte Bildstellen werden nicht mehr mitgewertet. Regelt die Kamera die Belichtung nach, verfälscht das die Richtung nicht mehr.
+- Ein Bild mit großer veränderter Fläche gilt nicht mehr als leer, auch wenn es dem gemerkten leeren Bild noch ähnelt. Dadurch werden Bilder erkannt, auf denen das Tier erst teilweise zu sehen ist.
+- Kennwert für helle Fellstellen misst nur noch Stellen, die im ruhigen Bild dunkel sind.
+
 ## 0.5.2
 
 - Der Sensor für den letzten Durchgang enthält zusätzlich eine Liste der letzten zehn Durchgänge.

@@ -26,20 +26,34 @@ START_KLAPPE = 0.65
 START_FERN = 0.45
 # Ab diesem Helligkeitswert gilt ein Bildpunkt als sehr hell (weißes Fell im Infrarotbild).
 HELL = 215
+# Im Vergleichsbild ab diesem Wert überstrahlt (nicht gewertet) bzw. bis zu diesem Wert dunkel.
+BODEN_HELL = 200
+DUNKEL = 130
 
 
 def lage(klein, ruhe):
-    """Liefert (Fläche in Prozent, waagerechter Schwerpunkt 0..1, Anteil neu heller Punkte in Prozent)."""
+    """Liefert (Fläche in Prozent, waagerechter Schwerpunkt 0..1, Anteil heller Fellstellen in Prozent).
+
+    Stellen, die im ruhigen Vergleichsbild schon sehr hell sind (überstrahlter Boden, heller Rahmen),
+    werden nicht gewertet: Regelt die Kamera die Belichtung nach, sobald ein dunkles Tier im Bild ist,
+    ändern sich genau diese Stellen und würden sonst als Teil des Tieres zählen.
+    """
     a = ruhe.astype(np.float32)
     b = klein.astype(np.float32)
-    maske = np.abs((b - b.mean()) - (a - a.mean())) > PUNKT_SCHWELLE
+    gueltig = a < BODEN_HELL
+    if gueltig.sum() < 0.2 * gueltig.size:
+        gueltig = np.ones_like(gueltig)
+    d = np.abs((b - b[gueltig].mean()) - (a - a[gueltig].mean()))
+    maske = (d > PUNKT_SCHWELLE) & gueltig
     anzahl = int(maske.sum())
+    n = int(gueltig.sum())
     if anzahl == 0:
         return 0.0, None, 0.0
     spalten = maske.sum(axis=0)
     x = float((spalten * np.arange(maske.shape[1])).sum() / anzahl / max(1, maske.shape[1] - 1))
-    hell = float(np.mean((b > HELL) & (a <= HELL) & maske) * 100.0)
-    return anzahl * 100.0 / maske.size, x, hell
+    # Helles Fell: im Vergleichsbild dunkle Stellen, die jetzt sehr hell sind.
+    hell = float(((b > HELL) & (a < DUNKEL)).sum() * 100.0 / n)
+    return anzahl * 100.0 / n, x, hell
 
 
 def auswerten(punkte, klappe_seite="rechts"):

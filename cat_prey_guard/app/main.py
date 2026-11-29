@@ -85,9 +85,15 @@ def eigene_speichern(**werte):
     EIGENE.write_text(json.dumps(alt))
 
 
-def status_aus(ergebnis, cfg):
+# Ab so viel veränderter Bildfläche (Prozent) gilt das Bild nicht mehr als leer, auch wenn es dem
+# gemerkten leeren Bild noch ähnelt (Tier erst teilweise im Bild).
+FLAECHE_NICHT_LEER = 15.0
+
+
+def status_aus(ergebnis, cfg, flaeche=None):
     a = ergebnis.get("hintergrund_aehnlichkeit")
-    if a is not None and a >= cfg["hintergrund_schwelle"]:
+    belegt = flaeche is not None and flaeche >= FLAECHE_NICHT_LEER
+    if a is not None and a >= cfg["hintergrund_schwelle"] and not belegt:
         return "keine Katze"
     if ergebnis["katze"] < cfg["katzen_schwelle"]:
         return "keine Katze"
@@ -459,10 +465,13 @@ def schleife():
             if diff >= cfg["bewegungsschwelle"]:
                 Z.letzte_bewegung = jetzt0
             ruhig = jetzt0 - Z.letzte_bewegung
+            flaeche = None
             if diff >= cfg["bewegungsschwelle"] and Z.ruhebild is not None:
                 if not Z.dg_punkte:
                     Z.dg_start, Z.dg_ref = dt.datetime.now(), Z.ruhebild
-                Z.dg_punkte.append(durchgang.lage(klein, Z.dg_ref))
+                punkt = durchgang.lage(klein, Z.dg_ref)
+                flaeche = punkt[0]
+                Z.dg_punkte.append(punkt)
             elif Z.dg_punkte and ruhig >= DURCHGANG_ENDE_S:
                 durchgang_abschliessen(cfg)
             elif (not Z.dg_punkte and ruhig >= RUHE_FUER_VERGLEICH_S and jetzt0 >= Z.umschalt_bis
@@ -485,7 +494,9 @@ def schleife():
                     else:
                         H.letztes_lernen = jetzt0
                 ergebnis["bewegung"] = round(diff, 2)
-                status = status_aus(ergebnis, cfg)
+                if flaeche is not None:
+                    ergebnis["flaeche"] = round(flaeche, 1)
+                status = status_aus(ergebnis, cfg, flaeche)
                 if Z.dg_punkte:
                     Z.dg_katzenbilder += status != "keine Katze"
                     Z.dg_beutebilder += status == "Katze mit Beute"
