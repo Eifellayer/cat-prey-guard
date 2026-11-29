@@ -1,5 +1,5 @@
 name: Cat Prey Guard
-version: "0.4.2"
+version: "0.5.0"
 slug: cat_prey_guard
 description: "Beuteerkennung an der Katzenklappe, lokal (Schattenmodus)"
 url: https://github.com/Eifellayer/cat-prey-guard
@@ -31,6 +31,7 @@ options:
   bilder_speichern: true
   bewegung_sammeln: true
   max_bilder: 3000
+  klappe_seite: rechts
 schema:
   rtsp_url: str?
   rtsp_benutzer: str?
@@ -45,6 +46,10 @@ schema:
   rechenkerne: int(1,4)
   bilder_speichern: bool
   bewegung_sammeln: bool
-  max_bilder: int(10,20000)
+  max_bilder: int(10,100000)
+  klappe_seite: list(rechts|links)?
   ausschnitt: str?
   hintergrund_schwelle: float(0.5,1)?
+  klappe_seite:
+    name: Seite der Klappe im Bild
+    description: Auf welcher Bildseite die Klappe liegt. Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt.
