@@ -387,6 +387,25 @@ def aufraeumen(maximal):
 NAME_VORN = "Katzenklappe " if KAMERA == "1" else f"Katzenklappe Kamera {KAMERA} "
 
 
+def durchgang_sensor_senden():
+    """Meldet den letzten gespeicherten Durchgang an Home Assistant.
+
+    Der Sensor wird über die REST-Schnittstelle gesetzt und ist nach einem Neustart von
+    Home Assistant verschwunden. Deshalb wird er beim Start und danach regelmäßig aus der
+    gespeicherten Liste erneut gemeldet.
+    """
+    with Z.lock:
+        liste = list(Z.durchgaenge)
+    if not liste:
+        return
+    erg = liste[-1]
+    ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_durchgang", erg.get("richtung"),
+                      {"friendly_name": NAME_VORN + "letzter Durchgang", "icon": "mdi:swap-horizontal",
+                       "modus": "Schattenmodus", "kamera": KAMERA, **erg,
+                       "letzte": [{k: d.get(k) for k in ("zeit", "richtung", "dauer_s", "bilder", "beutebilder")}
+                                  for d in reversed(liste[-10:])]})
+
+
 def durchgang_abschliessen(cfg):
     """Wertet die gesammelten Bilder eines Durchgangs aus und meldet Richtung und Eckdaten."""
     punkte, start = Z.dg_punkte, Z.dg_start
@@ -406,11 +425,7 @@ def durchgang_abschliessen(cfg):
         DURCHGAENGE.write_text(json.dumps(liste))
     except OSError:
         pass
-    ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_durchgang", erg["richtung"],
-                      {"friendly_name": NAME_VORN + "letzter Durchgang", "icon": "mdi:swap-horizontal",
-                       "modus": "Schattenmodus", "kamera": KAMERA, **erg,
-                       "letzte": [{k: d.get(k) for k in ("zeit", "richtung", "dauer_s", "bilder", "beutebilder")}
-                                  for d in reversed(liste[-10:])]})
+    durchgang_sensor_senden()
     ha.ereignis("cat_prey_guard_durchgang", {"kamera": KAMERA, **erg})
     print(f"Durchgang: {erg['richtung']} ({erg['bilder']} Bilder, {erg['dauer_s']} s)", flush=True)
 
@@ -492,9 +507,13 @@ def sensoren(status, ergebnis, dauer_ms, bildpfad):
 def schleife():
     vorher = None
     letzte_zeit = 0.0
+    letzter_dg_sensor = None
     while True:
         cfg = einstellungen()
         start = time.monotonic()
+        if letzter_dg_sensor is None or start - letzter_dg_sensor > SENSOR_MAX_ALTER_S:
+            durchgang_sensor_senden()
+            letzter_dg_sensor = start
         try:
             if not cfg["rtsp_url"] and not cfg["kamera_entitaet"]:
                 with Z.lock:

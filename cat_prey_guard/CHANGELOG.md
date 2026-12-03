@@ -1,5 +1,9 @@
 # Changelog
 
+## Unveröffentlicht
+
+- Sensor „letzter Durchgang“: wird beim Start und danach jede Minute aus der gespeicherten Liste neu gemeldet. Nach einem Neustart von Home Assistant ist er damit sofort wieder da, statt erst beim nächsten Durchgang.
+
 ## 0.6.1
 
 - Lieblingsbilder: Archivbilder lassen sich in einen eigenen Ordner kopieren, den das automatische Aufräumen nicht löscht. Abrufbar als Liste und einzeln als Bild, auch für Dashboards über die Medienbibliothek.
