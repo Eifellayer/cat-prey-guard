@@ -1,5 +1,12 @@
 # Changelog
 
+## Nächste Version (noch nicht veröffentlicht)
+
+- Waschbär-Meldung im Schattenmodus: eigene Erkennungsklasse „Waschbär“. Bei einem Treffer gibt es den Status „Waschbär“, das Bild wird im Archiv mit dieser Kennzeichnung gespeichert, das Ereignis `cat_prey_guard_waschbaer` wird ausgelöst und der Sensor „letzter Waschbär“ gesetzt. Ist ein Benachrichtigungsdienst eingetragen, kommt eine Nachricht mit Foto aufs Handy, höchstens alle 10 Minuten. An der Klappe wird nichts gesteuert.
+- Neue Einstellungen: Waschbär-Schwelle und Benachrichtigungsdienst.
+- Bilder mit Waschbär zählen bei einem Durchgang nicht als Katzenbilder.
+- Beim ersten Start nach dem Update werden die Textmerkmale einmalig neu berechnet (neue Klasse).
+
 ## 0.6.2
 
 - Weniger Arbeitsspeicher: Die Textmerkmale des Erkennungsmodells werden einmal berechnet und gespeichert. Bei späteren Starts wird das Textmodell nicht mehr geladen, dadurch fällt die kurzzeitige Speicherspitze beim Start weg.
