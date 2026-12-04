@@ -5,6 +5,8 @@
 - Keine Rohbilder mit Seriennummern einchecken. Bilddaten gehören nach `data/`, das per `.gitignore` ausgeschlossen ist.
 - Keine Zugangsdaten, Tokens oder Passwörter im Repository. Konfiguration über `.env` oder `secrets.yaml` (beide ignoriert).
 - Lizenzprüfung vor jeder Übernahme fremden Codes oder fremder Modelle, Eintrag in `docs/fremdquellen.md`. Kein GPL-Code in MIT-Teile.
-- Sicherheit der Katzen vor Beuteerkennung: Ausgang immer möglich, keine Verriegelung während des Durchgangs.
+- Sicherheit der Katzen vor Beuteerkennung: nie während eines Durchgangs verriegeln.
+- Bei Beute wird nur der Einlass gesperrt, der Ausgang bleibt frei.
+- Sitzt ein fremdes Tier (z. B. ein Waschbär) vor der Klappe, darf sie ganz gesperrt werden, auch der Ausgang, bis die Kamera den Weg wieder frei sieht.
 - Neue Funktionen zuerst im Schattenmodus (beobachten und protokollieren, nicht sperren), außer es wird ausdrücklich anders verlangt.
 - Releases bündeln; nur kritische Fehler („gar nichts geht mehr“) einzeln veröffentlichen.

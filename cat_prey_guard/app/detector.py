@@ -51,8 +51,14 @@ KLASSEN = {
         "a photo of a dog",
         "a photo of a hedgehog",
         "a photo of a fox",
-        "a photo of a raccoon",
         "a photo of a marten",
+    ],
+    # Eigene Klasse, weil ein Waschbär die Klappe von außen aufziehen kann und gemeldet werden soll.
+    "waschbaer": [
+        "a photo of a raccoon",
+        "a night vision photo of a raccoon",
+        "a photo of a raccoon in front of a cat flap",
+        "a photo of a raccoon's face with its black mask",
     ],
     "mensch": [
         "a photo of a person",
@@ -66,6 +72,7 @@ ANZEIGE = {
     "katze_maus": "Katze mit Maus",
     "katze_vogel": "Katze mit Vogel",
     "anderes_tier": "anderes Tier",
+    "waschbaer": "Waschbär",
     "mensch": "Mensch",
 }
 
@@ -234,17 +241,22 @@ def auswerten(p, logits=None, aehnlichkeit=None):
     so entstand ohne Katze schnell „Katze mit Beute“.
     1. Katze? bestes Katzen-Merkmal gegen bestes Nicht-Katzen-Merkmal.
     2. Beute? nur wenn Katze: „Katze“ gegen „Katze mit Maus/Vogel“.
+    3. Waschbär? bestes Waschbär-Merkmal gegen das beste aller anderen Klassen.
     """
     if logits is None:  # Abwärtskompatibel (Tests): aus Wahrscheinlichkeiten ableiten
         logits = {k: float(np.log(max(v, 1e-9))) for k, v in p.items()}
     katze_l = max(logits["katze"], logits["katze_maus"], logits["katze_vogel"])
-    nicht_l = max(logits["leer"], logits["anderes_tier"], logits["mensch"])
+    waschbaer_l = logits.get("waschbaer", -1e9)
+    nicht_l = max(logits["leer"], logits["anderes_tier"], logits["mensch"], waschbaer_l)
     katze = float(_softmax([katze_l, nicht_l])[0])
     beute = float(_softmax([logits["katze"], max(logits["katze_maus"], logits["katze_vogel"])])[1])
+    rest_l = max(katze_l, logits["leer"], logits["anderes_tier"], logits["mensch"])
+    waschbaer = float(_softmax([waschbaer_l, rest_l])[0])
     return {
         "klassen": {k: round(v, 4) for k, v in p.items()},
         "katze": round(katze, 4),
         "beute": round(beute, 4),
+        "waschbaer": round(waschbaer, 4),
         "top": max(p, key=p.get),
         "hintergrund_aehnlichkeit": round(aehnlichkeit, 4) if aehnlichkeit is not None else None,
     }

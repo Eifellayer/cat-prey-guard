@@ -55,6 +55,8 @@ STANDARD = {
     "bewegung_sammeln": True,
     "max_bilder": 3000,
     "klappe_seite": "rechts",
+    "waschbaer_schwelle": 0.6,
+    "benachrichtigung": "",
 }
 
 # Spätestens so oft wird auch ohne Bewegung analysiert, damit der Status zurückfällt.
@@ -73,6 +75,9 @@ RUHE_FUER_VERGLEICH_S = 5
 DURCHGANG_ENDE_S = 8
 DURCHGAENGE = Path(f"/data/durchgaenge{ZUSATZ}.json")
 DURCHGAENGE_MAX = 100
+# Waschbär-Meldung: höchstens einmal in diesem Abstand aufs Handy, Bilder werden trotzdem alle gespeichert.
+WASCHBAER_PAUSE_S = 600
+KATZEN_STATUS = ("Katze ohne Beute", "Katze mit Beute")
 
 
 def optionen_roh():
@@ -117,6 +122,8 @@ def status_aus(ergebnis, cfg, flaeche=None):
     belegt = flaeche is not None and flaeche >= FLAECHE_NICHT_LEER
     if a is not None and a >= cfg["hintergrund_schwelle"] and not belegt:
         return "keine Katze"
+    if ergebnis.get("waschbaer", 0) >= cfg["waschbaer_schwelle"]:
+        return "Waschbär"
     if ergebnis["katze"] < cfg["katzen_schwelle"]:
         return "keine Katze"
     if ergebnis["beute"] >= cfg["beute_schwelle"]:
@@ -148,6 +155,7 @@ class Zustand:
         self.dg_start = None
         self.dg_katzenbilder = 0
         self.dg_beutebilder = 0
+        self.letzte_waschbaer_meldung = 0.0
         try:
             self.durchgaenge = json.loads(DURCHGAENGE.read_text())
         except (OSError, ValueError):
@@ -365,7 +373,7 @@ def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
     jetzt = dt.datetime.now()
     ordner = MEDIEN / (unterordner or jetzt.strftime("%Y-%m-%d"))
     ordner.mkdir(parents=True, exist_ok=True)
-    name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_")
+    name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_").replace("ä", "ae")
     (ordner / f"{name}.jpg").write_bytes(bild_bytes)
     (ordner / f"{name}.json").write_text(json.dumps({"zeit": jetzt.isoformat(), "status": status, **ergebnis}))
     ZAEHLER["gespeichert"] += 1
@@ -471,12 +479,42 @@ def durchgang_test(ordner):
     return ausgabe
 
 
+def waschbaer_melden(ergebnis, bildpfad):
+    """Schattenmodus: meldet einen erkannten Waschbären, steuert aber nichts an der Klappe.
+
+    Immer: Ereignis cat_prey_guard_waschbaer und Sensor mit dem letzten Fund.
+    Wenn ein Benachrichtigungsdienst eingetragen ist (z. B. notify.mobile_app_…), zusätzlich eine
+    Nachricht mit Foto. Das Foto wird über die Medienbibliothek von Home Assistant ausgeliefert.
+    """
+    cfg = einstellungen()
+    zeit = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    medienpfad = None
+    if bildpfad:
+        medienpfad = "/media/local/" + str((MEDIEN / bildpfad).relative_to(Path("/media")))
+    daten = {"kamera": KAMERA, "zeit": zeit, "waschbaer": ergebnis.get("waschbaer"),
+             "katze": ergebnis.get("katze"), "bild": bildpfad, "medienpfad": medienpfad}
+    ha.ereignis("cat_prey_guard_waschbaer", daten)
+    ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_waschbaer", zeit,
+                      {"friendly_name": NAME_VORN + "letzter Waschbär", "icon": "mdi:paw",
+                       "device_class": "timestamp", "modus": "Schattenmodus", **daten})
+    dienst = (cfg.get("benachrichtigung") or "").strip()
+    if dienst.startswith("notify.") and len(dienst) > len("notify."):
+        nachricht = {"title": "Waschbär an der Katzenklappe",
+                     "message": f"Erkannt mit {round((ergebnis.get('waschbaer') or 0) * 100)} %. Es wird nichts gesperrt (Schattenmodus).",
+                     "data": {"tag": "cat_prey_guard_waschbaer"}}
+        if medienpfad:
+            nachricht["data"]["image"] = medienpfad
+        ha.dienst("notify", dienst[len("notify."):], nachricht)
+    print(f"Waschbär erkannt ({ergebnis.get('waschbaer')}), gemeldet", flush=True)
+
+
 def sensoren(status, ergebnis, dauer_ms, bildpfad):
     attr = {
         "friendly_name": NAME_VORN + "Erkennung",
         "icon": "mdi:cat",
         "katze": ergebnis["katze"],
         "beute": ergebnis["beute"],
+        "waschbaer": ergebnis.get("waschbaer"),
         "wahrscheinlichste_klasse": ANZEIGE.get(ergebnis["top"], ergebnis["top"]),
         "klassen": ergebnis["klassen"],
         "rechenzeit_ms": dauer_ms,
@@ -582,7 +620,7 @@ def schleife():
                     ergebnis["flaeche"] = round(flaeche, 1)
                 status = status_aus(ergebnis, cfg, flaeche)
                 if Z.dg_punkte:
-                    Z.dg_katzenbilder += status != "keine Katze"
+                    Z.dg_katzenbilder += status in KATZEN_STATUS
                     Z.dg_beutebilder += status == "Katze mit Beute"
                 bildpfad = None
                 jetzt = time.monotonic()
@@ -597,6 +635,9 @@ def schleife():
                     bildpfad = speichern(roh, ergebnis, "Bewegung", cfg,
                                          unterordner="bewegung/" + dt.date.today().isoformat())
                     Z.letztes_speichern = jetzt
+                if status == "Waschbär" and jetzt - Z.letzte_waschbaer_meldung > WASCHBAER_PAUSE_S:
+                    Z.letzte_waschbaer_meldung = jetzt
+                    waschbaer_melden(ergebnis, bildpfad)
                 if geaendert or jetzt - Z.letzter_sensor > SENSOR_MAX_ALTER_S:
                     sensoren(status, ergebnis, dauer, bildpfad)
                     Z.letzter_sensor = jetzt
@@ -802,7 +843,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._senden(400, {"fehler": "ungültig"})
             erlaubt = {"kamera_entitaet", "bewegungsschwelle", "katzen_schwelle", "beute_schwelle", "intervall_sekunden",
-                       "ausschnitt", "hintergrund_schwelle"}
+                       "ausschnitt", "hintergrund_schwelle", "waschbaer_schwelle"}
             eigene_speichern(**{k: v for k, v in werte.items() if k in erlaubt})
             return self._senden(200, oeffentlich(einstellungen()))
         return self._senden(404, {"fehler": "unbekannt"})
