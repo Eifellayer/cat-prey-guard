@@ -5,10 +5,14 @@ Textbeschreibungen verglichen. Das ist für erste Tests und zum Sammeln von Bild
 später wird ein eigenes, kleineres Modell mit echten Bildern trainiert.
 
 Leistung: ONNX Runtime mit 8-Bit-quantisiertem Modell (ca. 90 MB Bildteil) statt PyTorch.
-Das Textmodell wird nur beim Start gebraucht und danach wieder freigegeben.
+Das Textmodell wird nur gebraucht, wenn sich die Beschreibungen geändert haben. Die daraus
+berechneten Textmerkmale werden gespeichert und bei späteren Starts direkt geladen.
 """
 
+import ctypes
 import gc
+import hashlib
+import json
 import threading
 import time
 from pathlib import Path
@@ -16,6 +20,8 @@ from pathlib import Path
 import numpy as np
 
 MODELLE = Path("/opt/modelle")
+# Zwischenspeicher für die Textmerkmale (überlebt Neustarts und Updates der App).
+TEXTMERKMALE = Path("/data/textmerkmale.npy")
 
 # Klassen mit mehreren Beschreibungen; die Merkmale werden je Klasse gemittelt.
 KLASSEN = {
@@ -107,36 +113,75 @@ class Detector:
         o.intra_op_num_threads = self.rechenkerne
         o.inter_op_num_threads = 1
         o.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        # Kein eigener Speichervorrat: spart dauerhaft Arbeitsspeicher, kostet kaum Rechenzeit.
+        o.enable_cpu_mem_arena = False
+        o.enable_mem_pattern = False
         return o
+
+    def _schluessel(self):
+        """Kennung aus Beschreibungen und Textmodell; ändert sich eins davon, wird neu berechnet."""
+        modell = MODELLE / "text_model_quantized.onnx"
+        groesse = modell.stat().st_size if modell.exists() else 0
+        roh = json.dumps({"klassen": KLASSEN, "namen": self._namen, "modell": groesse}, sort_keys=True)
+        return hashlib.sha256(roh.encode()).hexdigest()[:16]
+
+    def _textmerkmale_laden(self, schluessel):
+        try:
+            daten = np.load(TEXTMERKMALE, allow_pickle=False)
+            kennung = TEXTMERKMALE.with_suffix(".txt").read_text().strip()
+        except (OSError, ValueError):
+            return None
+        if kennung != schluessel or daten.shape[0] != len(self._namen):
+            return None
+        return daten.astype(np.float32)
+
+    def _textmerkmale_speichern(self, schluessel):
+        try:
+            np.save(TEXTMERKMALE, self._textmerkmale, allow_pickle=False)
+            TEXTMERKMALE.with_suffix(".txt").write_text(schluessel)
+        except OSError as exc:
+            print(f"Textmerkmale konnten nicht gespeichert werden: {exc}", flush=True)
+
+    def _textmerkmale_berechnen(self, ort):
+        from tokenizers import Tokenizer
+
+        tok = Tokenizer.from_file(str(MODELLE / "tokenizer.json"))
+        text = ort.InferenceSession(str(MODELLE / "text_model_quantized.onnx"), self._optionen(),
+                                    providers=["CPUExecutionProvider"])
+        eingaben = [i.name for i in text.get_inputs()]
+        merkmale = []
+        for name in self._namen:
+            vektoren = []
+            for satz in KLASSEN[name]:
+                ids = np.array([tok.encode(satz).ids], dtype=np.int64)
+                feed = {"input_ids": ids}
+                if "attention_mask" in eingaben:
+                    feed["attention_mask"] = np.ones_like(ids)
+                v = _ausgabe(text, text.run(None, feed), "text_embeds")[0]
+                vektoren.append(v / np.linalg.norm(v))
+            m = np.mean(vektoren, axis=0)
+            merkmale.append(m / np.linalg.norm(m))
+        del text, tok
+        return np.stack(merkmale).astype(np.float32)
 
     def laden(self):
         try:
             import onnxruntime as ort
-            from tokenizers import Tokenizer
 
-            print(f"ONNX Runtime {ort.__version__}, berechne Textmerkmale …", flush=True)
-            tok = Tokenizer.from_file(str(MODELLE / "tokenizer.json"))
-            text = ort.InferenceSession(str(MODELLE / "text_model_quantized.onnx"), self._optionen(),
-                                        providers=["CPUExecutionProvider"])
-            eingaben = [i.name for i in text.get_inputs()]
-            merkmale = []
-            for name in self._namen:
-                vektoren = []
-                for satz in KLASSEN[name]:
-                    ids = np.array([tok.encode(satz).ids], dtype=np.int64)
-                    feed = {"input_ids": ids}
-                    if "attention_mask" in eingaben:
-                        feed["attention_mask"] = np.ones_like(ids)
-                    v = _ausgabe(text, text.run(None, feed), "text_embeds")[0]
-                    vektoren.append(v / np.linalg.norm(v))
-                m = np.mean(vektoren, axis=0)
-                merkmale.append(m / np.linalg.norm(m))
-            self._textmerkmale = np.stack(merkmale).astype(np.float32)
-            del text, tok
+            schluessel = self._schluessel()
+            self._textmerkmale = self._textmerkmale_laden(schluessel)
+            if self._textmerkmale is None:
+                print(f"ONNX Runtime {ort.__version__}, berechne Textmerkmale (einmalig) …", flush=True)
+                self._textmerkmale = self._textmerkmale_berechnen(ort)
+                self._textmerkmale_speichern(schluessel)
+            else:
+                print(f"ONNX Runtime {ort.__version__}, Textmerkmale aus dem Zwischenspeicher", flush=True)
             gc.collect()
+            speicher_zurueckgeben()
             print("Lade Bildmodell …", flush=True)
             self._bild = ort.InferenceSession(str(MODELLE / "vision_model_quantized.onnx"), self._optionen(),
                                               providers=["CPUExecutionProvider"])
+            speicher_zurueckgeben()
             self.bereit = True
         except Exception as exc:  # noqa: BLE001
             self.fehler = f"{type(exc).__name__}: {exc}"
@@ -166,6 +211,14 @@ class Detector:
             aehnlichkeit = float(np.max(np.stack(hintergrund) @ v))
         ergebnis = auswerten(p, l, aehnlichkeit)
         return ergebnis, int((time.monotonic() - start) * 1000), v
+
+
+def speicher_zurueckgeben():
+    """Gibt freigewordenen Speicher an das System zurück (glibc behält ihn sonst für sich)."""
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 def _softmax(x):
