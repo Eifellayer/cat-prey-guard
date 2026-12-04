@@ -1,7 +1,9 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.6.2
 
+- Weniger Arbeitsspeicher: Die Textmerkmale des Erkennungsmodells werden einmal berechnet und gespeichert. Bei späteren Starts wird das Textmodell nicht mehr geladen, dadurch fällt die kurzzeitige Speicherspitze beim Start weg.
+- Weniger Arbeitsspeicher im Betrieb: ONNX Runtime arbeitet ohne eigenen Speichervorrat, und freigewordener Speicher wird nach dem Laden an das System zurückgegeben.
 - Sensor „letzter Durchgang“: wird beim Start und danach jede Minute aus der gespeicherten Liste neu gemeldet. Nach einem Neustart von Home Assistant ist er damit sofort wieder da, statt erst beim nächsten Durchgang.
 
 ## 0.6.1
