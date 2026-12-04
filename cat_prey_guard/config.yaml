@@ -36,6 +36,8 @@ options:
   rtsp_benutzer_2: ""
   rtsp_passwort_2: ""
   klappe_seite_2: rechts
+  waschbaer_schwelle: 0.6
+  benachrichtigung: ""
 schema:
   rtsp_url: str?
   rtsp_benutzer: str?
@@ -58,3 +60,5 @@ schema:
   klappe_seite_2: list(rechts|links)?
   ausschnitt: str?
   hintergrund_schwelle: float(0.5,1)?
+  waschbaer_schwelle: float(0,1)?
+  benachrichtigung: str?

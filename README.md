@@ -25,8 +25,9 @@ Danach die App **Cat Prey Guard** installieren und starten.
 
 Die Sicherheit der Katzen hat Vorrang vor der Beuteerkennung:
 
-- Der Ausgang aus dem Haus bleibt jederzeit möglich.
 - Eine Verriegelung während des Durchgangs ist ausgeschlossen.
+- Bei Beute wird nur der Einlass gesperrt, hinaus geht es weiter.
+- Sitzt ein fremdes Tier vor der Klappe (z. B. ein Waschbär), wird sie ganz gesperrt, auch der Ausgang, bis der Weg wieder frei ist. So lässt sie sich nicht von außen aufziehen.
 - Fällt ein Teil des Systems aus, verhält sich die Klappe wie eine normale Mikrochip-Klappe.
 
 ## Aufbau

@@ -62,3 +62,9 @@ configuration:
   klappe_seite_2:
     name: Zweite Kamera – Seite der Klappe im Bild
     description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt.
+  waschbaer_schwelle:
+    name: Waschbär-Schwelle
+    description: Ab dieser Wahrscheinlichkeit gilt ein Waschbär als erkannt (Standard 0,6). Es wird nur gemeldet, nichts gesperrt.
+  benachrichtigung:
+    name: Benachrichtigung bei Waschbär
+    description: "Benachrichtigungsdienst für eine Nachricht mit Foto, z. B. notify.mobile_app_<handy>. Leer = nur Ereignis und Sensor, keine Nachricht."

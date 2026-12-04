@@ -53,3 +53,11 @@ def ereignis(name, daten):
         _anfrage(f"/events/{name}", daten)
     except (urllib.error.URLError, OSError) as exc:
         print(f"Ereignis {name} konnte nicht gesendet werden: {exc}")
+
+
+def dienst(domain, name, daten):
+    """Ruft einen Home-Assistant-Dienst auf, z. B. eine Benachrichtigung."""
+    try:
+        _anfrage(f"/services/{domain}/{name}", daten)
+    except (urllib.error.URLError, OSError) as exc:
+        print(f"Dienst {domain}.{name} konnte nicht aufgerufen werden: {exc}")
