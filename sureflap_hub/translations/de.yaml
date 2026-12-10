@@ -1,0 +1,19 @@
+configuration:
+  haustiere:
+    name: Haustiere
+    description: "Je Eintrag Speicherplatz und Name, z. B. 1:Katze1. Die Nummer ist der Platz, unter dem die Klappe den Chip gelernt hat."
+  esp32_ip:
+    name: IP-Adresse des ESP32
+    description: Leer lassen, die Bridge findet den ESP32 selbst, sobald er sich meldet.
+  richtung_raten:
+    name: Richtung raten
+    description: "Für Klappen, die jeden Durchgang als Eingang melden: die Richtung wird dann aus dem letzten bekannten Ort abgeleitet. Erst einschalten, wenn Ausgänge fehlen."
+  web_port:
+    name: Port der Weboberfläche
+    description: Weboberfläche und Firmware-Updates für den ESP32 (Standard 8000).
+  firmware_flashen:
+    name: Firmware aufspielen
+    description: Spielt beim nächsten Start die Firmware auf einen per USB an den Home-Assistant-Rechner angeschlossenen ESP32-C5. Schaltet sich danach von selbst wieder aus.
+  flash_port:
+    name: Flash-Port
+    description: Nur nötig, wenn der ESP32 nicht automatisch gefunden wird. Pfad aus dem Protokoll, z. B. /dev/serial/by-id/usb-…

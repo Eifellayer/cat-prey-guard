@@ -1,0 +1,33 @@
+name: SureFlap Hub (lokal)
+version: "0.1.0"
+slug: sureflap_hub
+description: "Lokaler Ersatz für den SureFlap-Hub mit einem ESP32-C5, Anbindung über MQTT"
+url: https://github.com/Eifellayer/cat-prey-guard
+arch:
+  - aarch64
+  - amd64
+startup: services
+boot: auto
+init: false
+# Der ESP32 schickt seine Funkdaten per UDP an den Rechner und holt Updates über HTTP.
+host_network: true
+# Serielle Geräte, damit die Firmware direkt vom Home-Assistant-Rechner aufgespielt werden kann.
+uart: true
+hassio_api: true
+services:
+  - mqtt:need
+options:
+  haustiere: []
+  esp32_ip: ""
+  richtung_raten: false
+  web_port: 8000
+  firmware_flashen: false
+  flash_port: ""
+schema:
+  haustiere:
+    - str
+  esp32_ip: str?
+  richtung_raten: bool
+  web_port: port
+  firmware_flashen: bool
+  flash_port: str?
