@@ -182,7 +182,7 @@ def archiv_dateien(ordner, offset, anzahl):
     basis = (MEDIEN / (ordner or "")).resolve()
     if basis != wurzel and wurzel not in basis.parents:
         return []
-    alle = sorted(basis.rglob("*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
+    alle = sorted(eigene_bilder(basis), key=lambda p: p.stat().st_mtime, reverse=True)
     return alle[offset:offset + anzahl]
 
 
@@ -368,6 +368,8 @@ def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
     name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_")
     (ordner / f"{name}.jpg").write_bytes(bild_bytes)
     (ordner / f"{name}.json").write_text(json.dumps({"zeit": jetzt.isoformat(), "status": status, **ergebnis}))
+    if unterordner is None and status.startswith("Katze"):
+        aktuell_ablegen(bild_bytes, jetzt, name)
     ZAEHLER["gespeichert"] += 1
     if ZAEHLER["gespeichert"] % 200 == 1:  # nicht bei jedem Bild das ganze Archiv durchzählen
         aufraeumen(cfg["max_bilder"])
@@ -375,10 +377,58 @@ def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
 
 
 ZAEHLER = {"gespeichert": 0}
+# Kopien der neuesten Katzenbilder, damit Bildergalerien mit Höchstzahl immer die jüngsten zeigen.
+AKTUELL = MEDIEN / "aktuell"
+AKTUELL_MAX = 300
+ANDERE_KAMERAS = {"kamera2", "kamera3", "kamera4"} if KAMERA == "1" else set()
+
+
+def eigene_bilder(basis=None):
+    """Alle Archivbilder dieser Kamera, ohne die Kopien in „aktuell“ und ohne Ordner anderer Kameras."""
+    basis = basis or MEDIEN
+    wurzel = MEDIEN.resolve()
+    for p in basis.rglob("*.jpg"):
+        teile = p.resolve().relative_to(wurzel).parts
+        if teile and (teile[0] == "aktuell" or teile[0] in ANDERE_KAMERAS):
+            continue
+        yield p
+
+
+def aktuell_ablegen(bild_bytes, jetzt, name):
+    try:
+        ziel = AKTUELL / jetzt.strftime("%Y-%m-%d")
+        ziel.mkdir(parents=True, exist_ok=True)
+        (ziel / f"{name}.jpg").write_bytes(bild_bytes)
+        if ZAEHLER["gespeichert"] % 20 == 0:
+            alte = sorted(AKTUELL.rglob("*.jpg"), key=lambda p: p.stat().st_mtime)
+            for alt in alte[: max(0, len(alte) - AKTUELL_MAX)]:
+                alt.unlink(missing_ok=True)
+            for leer in AKTUELL.iterdir():
+                if leer.is_dir() and not any(leer.iterdir()):
+                    leer.rmdir()
+    except OSError as exc:
+        print("Bild für „aktuell“ nicht abgelegt:", exc, flush=True)
+
+
+def aktuell_auffuellen():
+    """Füllt „aktuell“ beim Start mit den neuesten vorhandenen Katzenbildern, falls der Ordner leer ist."""
+    if AKTUELL.exists() and any(AKTUELL.rglob("*.jpg")):
+        return
+    bilder = sorted((p for p in eigene_bilder() if p.stem.split("_", 2)[-1].startswith("Katze")
+                     and p.parent.parent.resolve() == MEDIEN.resolve()),
+                    key=lambda p: p.stat().st_mtime, reverse=True)[:AKTUELL_MAX]
+    for p in bilder:
+        ziel = AKTUELL / p.parent.name
+        ziel.mkdir(parents=True, exist_ok=True)
+        try:
+            (ziel / p.name).write_bytes(p.read_bytes())
+        except OSError:
+            pass
+    print(f"„aktuell“ mit {len(bilder)} Bildern gefüllt", flush=True)
 
 
 def aufraeumen(maximal):
-    bilder = sorted(MEDIEN.rglob("*.jpg"), key=lambda p: p.stat().st_mtime)
+    bilder = sorted(eigene_bilder(), key=lambda p: p.stat().st_mtime)
     for alt in bilder[: max(0, len(bilder) - maximal)]:
         alt.unlink(missing_ok=True)
         alt.with_suffix(".json").unlink(missing_ok=True)
@@ -771,7 +821,7 @@ class Handler(BaseHTTPRequestHandler):
                     d = {}
                 liste.append({"nr": i + 1, "bild": str(p.relative_to(MEDIEN)), "katze": d.get("katze"), "beute": d.get("beute"),
                               "aehnlichkeit": d.get("hintergrund_aehnlichkeit"), "bewegung": d.get("bewegung")})
-            gesamt = len(list((MEDIEN / str(w.get("ordner", ""))).rglob("*.jpg"))) if dateien else 0
+            gesamt = sum(1 for _ in eigene_bilder(MEDIEN / str(w.get("ordner", "")))) if dateien else 0
             return self._senden(200, {"gesamt": gesamt, "bilder": liste})
         if pfad in ("/api/bestof", "/api/bestof_entfernen"):
             try:
@@ -848,6 +898,7 @@ def main():
         pass
     cfg = einstellungen()
     D = Detector(cfg["rechenkerne"])
+    threading.Thread(target=aktuell_auffuellen, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if KAMERA == "1":
