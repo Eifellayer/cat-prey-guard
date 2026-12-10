@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+
+- Neuer Ordner „aktuell“ je Kamera mit Kopien der neuesten 300 Katzenbilder. Bildergalerien mit einer Höchstzahl an Bildern zeigen damit immer die jüngsten Aufnahmen statt älterer Tage.
+- Die erste Kamera zählt und löscht beim Aufräumen nur noch ihre eigenen Bilder, nicht mehr die Ordner weiterer Kameras.
+
 ## 0.6.2
 
 - Weniger Arbeitsspeicher: Die Textmerkmale des Erkennungsmodells werden einmal berechnet und gespeichert. Bei späteren Starts wird das Textmodell nicht mehr geladen, dadurch fällt die kurzzeitige Speicherspitze beim Start weg.
