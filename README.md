@@ -34,6 +34,7 @@ Die Sicherheit der Katzen hat Vorrang vor der Beuteerkennung:
 | Ordner | Inhalt |
 | --- | --- |
 | `cat_prey_guard/` | Home-Assistant-App: Bilderkennung (Katze, Beute) und Testseite |
+| `sureflap_hub/` | Home-Assistant-App: lokaler Ersatz für den SureFlap-Hub mit ESP32-C5 (Alpha) |
 | `vision/` | Training und Experimente zur Bilderkennung |
 | `firmware/` | Firmware für den Mikrocontroller an der Klappe (RFID, Sensoren, Verriegelung) |
 | `homeassistant/` | Integration, Automationen und Dashboard-Beispiele für Home Assistant |
