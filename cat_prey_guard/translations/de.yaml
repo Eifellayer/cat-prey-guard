@@ -1,7 +1,7 @@
 configuration:
   rtsp_url:
     name: RTSP-Adresse der Kamera
-    description: "Ohne Zugangsdaten, z. B. rtsp://192.168.2.103:554/h264/ch1/sub/av_stream. Wenn gesetzt, hält die App genau eine Verbindung zur Kamera offen."
+    description: "Ohne Zugangsdaten, z. B. rtsp://<kamera-ip>:554/h264/ch1/sub/av_stream. Wenn gesetzt, hält die App genau eine Verbindung zur Kamera offen."
   rtsp_benutzer:
     name: RTSP-Benutzer
     description: Bei EZVIZ meist admin.
