@@ -21,7 +21,7 @@ Stand der Prüfung: 2026-11-28.
 | [meowpass](https://github.com/hb9ezs/meowpass) | GPL-3.0 | keine Übernahme, nur Referenz |
 | [Catflap-Monitor-for-SureFlap---FDX-B](https://github.com/Myriameter/Catflap-Monitor-for-SureFlap---FDX-B) | GPL-3.0 | keine Übernahme; Betrieb als eigenständige Firmware mit MQTT-Anbindung möglich |
 
-| [sureflap-esp32-hub](https://github.com/simondo/sureflap-esp32-hub), Stand 75ef830 | MIT | geprüft 2026-12-10; App `sureflap_hub` nutzt das fertige Abbild unverändert, kein Code kopiert |
+| [sureflap-esp32-hub](https://github.com/simondo/sureflap-esp32-hub), Stand 75ef830 | MIT | geprüft 2026-12-10; App `sureflap_hub` nutzt das fertige Abbild; ab 0.1.1 wird beim Bau eine Zeile angepasst (Auswertung ab Platz 0), kein Code kopiert |
 | [esptool](https://github.com/espressif/esptool) (im Abbild von sureflap-esp32-hub enthalten) | GPL-2.0 | nur als eigenständiges Programm aufgerufen, nicht im Repository |
 
 ## Modelle
