@@ -1,7 +1,7 @@
 configuration:
   haustiere:
     name: Haustiere
-    description: "Je Eintrag Speicherplatz und Name, z. B. 1:Katze1. Die Nummer ist der Platz, unter dem die Klappe den Chip gelernt hat."
+    description: "Je Eintrag Speicherplatz und Name, z. B. 1:Katze1. Die Nummer ist der Platz, unter dem die Klappe den Chip gelernt hat (0 ist möglich)."
   esp32_ip:
     name: IP-Adresse des ESP32
     description: Leer lassen, die Bridge findet den ESP32 selbst, sobald er sich meldet.
