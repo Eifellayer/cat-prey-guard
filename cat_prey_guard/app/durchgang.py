@@ -3,6 +3,7 @@
 Grundlage ist der Vergleich jedes Bildes mit einem ruhigen Vergleichsbild. Aus den veränderten
 Bildpunkten ergibt sich, wo im Bild sich etwas befindet. Beginnt ein Durchgang auf der Seite der
 Klappe und endet auf der anderen, ist das Tier hinausgegangen, umgekehrt hereingekommen.
+Die Klappe kann links, rechts, oben oder unten im Bild liegen; bei oben/unten zählt die senkrechte Lage.
 Es wird nur beobachtet und gemeldet, nichts gesteuert.
 """
 
@@ -15,7 +16,7 @@ MIN_FLAECHE = 3.0
 # Ein Durchgang braucht mindestens so viele Bilder und einmal so viel veränderte Fläche.
 MIN_BILDER = 4
 MIN_FLAECHE_MAX = 15.0
-# Mindestabstand zwischen Anfangs- und Endlage (Anteil der Bildbreite) für eine klare Richtung.
+# Mindestabstand zwischen Anfangs- und Endlage (Anteil der Bildbreite bzw. -höhe) für eine klare Richtung.
 MIN_WEG = 0.06
 # Bilder am Anfang zählen als Einstieg, solange höchstens so viel Fläche verändert ist.
 ANFANG_MAX_FLAECHE = 30.0
@@ -32,7 +33,8 @@ DUNKEL = 130
 
 
 def lage(klein, ruhe):
-    """Liefert (Fläche in Prozent, waagerechter Schwerpunkt 0..1, Anteil heller Fellstellen in Prozent).
+    """Liefert (Fläche in Prozent, waagerechter Schwerpunkt 0..1, Anteil heller Fellstellen in Prozent,
+    senkrechter Schwerpunkt 0..1 von oben nach unten).
 
     Stellen, die im ruhigen Vergleichsbild schon sehr hell sind (überstrahlter Boden, heller Rahmen),
     werden nicht gewertet: Regelt die Kamera die Belichtung nach, sobald ein dunkles Tier im Bild ist,
@@ -48,17 +50,29 @@ def lage(klein, ruhe):
     anzahl = int(maske.sum())
     n = int(gueltig.sum())
     if anzahl == 0:
-        return 0.0, None, 0.0
+        return 0.0, None, 0.0, None
     spalten = maske.sum(axis=0)
     x = float((spalten * np.arange(maske.shape[1])).sum() / anzahl / max(1, maske.shape[1] - 1))
+    zeilen = maske.sum(axis=1)
+    y = float((zeilen * np.arange(maske.shape[0])).sum() / anzahl / max(1, maske.shape[0] - 1))
     # Helles Fell: im Vergleichsbild dunkle Stellen, die jetzt sehr hell sind.
     hell = float(((b > HELL) & (a < DUNKEL)).sum() * 100.0 / n)
-    return anzahl * 100.0 / n, x, hell
+    return anzahl * 100.0 / n, x, hell, y
 
 
 def auswerten(punkte, klappe_seite="rechts"):
-    """punkte: Liste aus (Fläche, x, hell) in zeitlicher Reihenfolge. Liefert ein Ergebnis oder None."""
-    gut = [(f, x, h) for f, x, h in punkte if x is not None and f >= MIN_FLAECHE]
+    """punkte: Liste aus (Fläche, x, hell[, y]) in zeitlicher Reihenfolge. Liefert ein Ergebnis oder None.
+
+    Bei klappe_seite „oben“ oder „unten“ wird die senkrechte Lage gewertet, sonst die waagerechte.
+    """
+    senkrecht = klappe_seite in ("oben", "unten")
+    gut = []
+    for p in punkte:
+        f, x, h = p[0], p[1], p[2]
+        y = p[3] if len(p) > 3 else None
+        pos = y if senkrecht else x
+        if pos is not None and f >= MIN_FLAECHE:
+            gut.append((f, pos, h))
     if len(gut) < MIN_BILDER or max(f for f, _, _ in gut) < MIN_FLAECHE_MAX:
         return None
     # Anfang: die ersten Bilder, solange das Tier erst einen kleinen Teil des Bildes einnimmt.
@@ -70,7 +84,7 @@ def auswerten(punkte, klappe_seite="rechts"):
     x_ende = sum(ende) / len(ende)
     weg = x_ende - x_start
     lage_start = x_start
-    if klappe_seite == "links":
+    if klappe_seite in ("links", "oben"):
         weg, lage_start = -weg, 1.0 - x_start
     if weg >= MIN_WEG:
         richtung = "rein"
@@ -84,6 +98,7 @@ def auswerten(punkte, klappe_seite="rechts"):
         richtung = "unklar"
     return {
         "richtung": richtung,
+        "achse": "senkrecht" if senkrecht else "waagerecht",
         "x_start": round(x_start, 2),
         "x_ende": round(x_ende, 2),
         "bilder": len(gut),

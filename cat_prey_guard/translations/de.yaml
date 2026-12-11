@@ -49,7 +49,7 @@ configuration:
     description: Ältere Bilder werden automatisch gelöscht.
   klappe_seite:
     name: Seite der Klappe im Bild
-    description: Auf welcher Bildseite die Klappe liegt. Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt.
+    description: Auf welcher Bildseite die Klappe liegt (links, rechts, oben oder unten). Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt. Liegt der Weg der Katze im Bild von oben nach unten, oben oder unten wählen.
   rtsp_url_2:
     name: Zweite Kamera – RTSP-Adresse
     description: "Leer lassen, wenn es nur eine Kamera gibt. Ohne Zugangsdaten eintragen. Die zweite Kamera wird getrennt ausgewertet und hat eine eigene Testseite."
@@ -61,4 +61,4 @@ configuration:
     description: Passwort für den lokalen Zugriff auf die zweite Kamera.
   klappe_seite_2:
     name: Zweite Kamera – Seite der Klappe im Bild
-    description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt.
+    description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt (links, rechts, oben oder unten).
