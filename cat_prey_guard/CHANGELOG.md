@@ -1,5 +1,9 @@
 # Changelog
 
+## Nächste Version (noch nicht veröffentlicht)
+
+- Beispiel in der Beschreibung der Option „RTSP-Adresse der Kamera“ verwendet jetzt einen neutralen Platzhalter statt einer konkreten Adresse.
+
 ## 0.6.3
 
 - Neuer Ordner „aktuell“ je Kamera mit Kopien der neuesten 300 Katzenbilder. Bildergalerien mit einer Höchstzahl an Bildern zeigen damit immer die jüngsten Aufnahmen statt älterer Tage.
