@@ -516,7 +516,8 @@ def durchgang_test(ordner):
                 pass
         erg = durchgang.auswerten(punkte, cfg["klappe_seite"]) or {"richtung": None}
         erg["von"], erg["bis"], erg["dateien"] = g[0][1].name[:6], g[-1][1].name[:6], len(g)
-        erg["verlauf"] = [[round(f, 0), None if x is None else round(x, 2), round(h, 1)] for f, x, h in punkte]
+        erg["verlauf"] = [[round(p[0], 0), None if p[1] is None else round(p[1], 2), round(p[2], 1),
+                           None if len(p) < 4 or p[3] is None else round(p[3], 2)] for p in punkte]
         ausgabe.append(erg)
     return ausgabe
 

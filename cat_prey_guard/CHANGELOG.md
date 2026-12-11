@@ -1,7 +1,8 @@
 # Changelog
 
-## Nächste Version (noch nicht veröffentlicht)
+## 0.6.4
 
+- Die Richtung eines Durchgangs kann jetzt auch senkrecht bestimmt werden: Für „Seite der Klappe im Bild“ gibt es zusätzlich „oben“ und „unten“. Das passt für Kameras, in denen die Katze von oben nach unten durchs Bild läuft.
 - Beispiel in der Beschreibung der Option „RTSP-Adresse der Kamera“ verwendet jetzt einen neutralen Platzhalter statt einer konkreten Adresse.
 
 ## 0.6.3
