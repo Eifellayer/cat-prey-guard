@@ -1,6 +1,7 @@
 # Arbeitsregeln für dieses Repository
 
 - Sprache: immer Deutsch, auch in Commits, Kommentaren und Zwischenmeldungen.
+- Commit-Nachrichten und Pull-Request-Texte enthalten keine Zeile „Claude-Session:“ und keinen Link auf eine Sitzung. Eine Zeile „Co-Authored-By“ ist erlaubt.
 - Öffentliche Texte (README, Changelog, Commits, Code-Kommentare) bleiben allgemein: keine Personennamen, Zitate, Uhrzeiten oder Gerätenamen.
 - Keine Rohbilder mit Seriennummern einchecken. Bilddaten gehören nach `data/`, das per `.gitignore` ausgeschlossen ist.
 - Keine Zugangsdaten, Tokens oder Passwörter im Repository. Konfiguration über `.env` oder `secrets.yaml` (beide ignoriert).
