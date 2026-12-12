@@ -35,6 +35,10 @@ Variante B, am PC mit Chrome oder Edge: Die Datei liegt unter `http://<home-assi
 3. Im Protokoll folgen `beaconreq`, `assoc` und `start`, danach regelmäßig `online`.
 4. Sperrbefehle werden erst angenommen, wenn die Uhrzeit der Klappe bestätigt ist. Das kann bis zu einer Stunde dauern.
 
+## Funkprotokoll
+
+Jede Meldung der Klappe wird entschlüsselt in `/data/protokoll.jsonl` mitgeschrieben: Zeit, Länge, Register, Platz, Richtungsbyte und das daraus erkannte Ereignis. Auch Meldungen, die die Bridge nicht auswertet, stehen darin. Abruf als JSON über `http://<Home-Assistant>:8001/protokoll?stunden=6`. Die Datei wird bei 8 MB auf die letzten 20 000 Einträge gekürzt.
+
 ## Sicherheit
 
 - Die App sperrt nichts von sich aus. Eigene Sperrzeiten der Bridge sind abgeschaltet.

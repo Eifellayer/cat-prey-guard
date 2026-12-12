@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Protokoll aller Funkmeldungen der Klappe: Jede Meldung wird entschlüsselt mit Zeit, Register, Platz, Richtungsbyte und dem erkannten Ereignis mitgeschrieben, auch Meldungen, die die Bridge nicht auswertet. Abruf über `http://<Home-Assistant>:8001/protokoll?stunden=6`.
+
 ## 0.1.1
 
 - Durchgänge eines Chips auf Platz 0 werden jetzt ausgewertet. Die Pet Door Connect legt neu angelernte Tiere teils dort ab; bisher wurden diese Meldungen verworfen.

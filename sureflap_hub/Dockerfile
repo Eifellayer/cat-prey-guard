@@ -8,5 +8,6 @@ ENV BUILD_VERSION=${BUILD_VERSION} \
 RUN sed -i 's/if len(b) == 14 and reg >= 528 and/if len(b) == 14 and reg >= 525 and/' /app/sureflap_bridge.py \
  && grep -q "reg >= 525" /app/sureflap_bridge.py
 COPY start.py /start.py
+COPY protokoll.py /protokoll.py
 ENTRYPOINT []
 CMD ["python3", "-u", "/start.py"]

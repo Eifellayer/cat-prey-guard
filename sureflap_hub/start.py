@@ -135,7 +135,8 @@ def main():
     with open(KONFIG, "w") as f:
         json.dump(konfig, f, indent=2)
     melden(f"Weboberfläche und Firmware-Updates auf Port {konfig['ota_port']}")
-    os.execvp(sys.executable, [sys.executable, "-u", BRIDGE, "-c", KONFIG])
+    # Die Bridge läuft unverändert, aber über das Protokoll, das jede Funkmeldung mitschreibt.
+    os.execvp(sys.executable, [sys.executable, "-u", "/protokoll.py", "-c", KONFIG])
 
 
 if __name__ == "__main__":
