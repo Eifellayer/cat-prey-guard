@@ -39,6 +39,19 @@ Variante B, am PC mit Chrome oder Edge: Die Datei liegt unter `http://<home-assi
 
 Jede Meldung der Klappe wird entschlüsselt in `/data/protokoll.jsonl` mitgeschrieben: Zeit, Länge, Register, Platz, Richtungsbyte und das daraus erkannte Ereignis. Auch Meldungen, die die Bridge nicht auswertet, stehen darin. Abruf als JSON über `http://<Home-Assistant>:8001/protokoll?stunden=6`. Die Datei wird bei 8 MB auf die letzten 20 000 Einträge gekürzt.
 
+## Richtung der Durchgänge
+
+Nach jedem Durchgang meldet die Klappe pro Platz ein Statusbyte. Es bedeutet:
+
+| Wert | Bedeutung | Ereignis |
+| --- | --- | --- |
+| 61, 81 | durchgegangen, rein | `Name in` |
+| 62, 82 | durchgegangen, raus | `Name out` |
+| 40 | von außen hineingeschaut, nicht durchgegangen | `Name looked in` |
+| d3 | unbekannter Chip raus | `A pet went out` |
+
+Die Werte stammen aus dem Projekt pethublocal. Der Schlüssel für dieses Byte wird aus der Uhrzeit gelernt und kann im untersten Bit falsch sein; die App misst den Fehler an der Minute der Bewegungsmeldung und rechnet ihn heraus.
+
 ## Sicherheit
 
 - Die App sperrt nichts von sich aus. Eigene Sperrzeiten der Bridge sind abgeschaltet.

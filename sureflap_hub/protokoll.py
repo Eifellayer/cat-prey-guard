@@ -7,7 +7,13 @@ Meldungen, die die Bridge nicht kennt und still verwirft, landen so im Protokoll
 
 Das Protokoll ist über HTTP abrufbar (Standard-Port 8001):
   /protokoll?stunden=6   JSON-Liste der Einträge der letzten Stunden (höchstens 2000)
-Es wird nur gelesen und mitgeschrieben, an der Steuerung ändert sich nichts.
+
+Zusätzlich wertet dieses Modul das Statusbyte der Platz-Meldungen (Register 525 ff.) aus. Die Werte
+stammen aus pethublocal (MIT): 0x61 rein, 0x62 raus, 0x40 nur hineingeschaut, 0x81/0x82 rein/raus,
+0xd3 unbekanntes Tier raus. Der gelernte Schlüssel für dieses Byte kann im untersten Bit falsch sein,
+weil er aus einer Uhrzeit mit Minutenversatz gelernt wird. Der Fehler zeigt sich an der Minute der
+vorangehenden Bewegungsmeldung, die mit demselben Schlüsselbyte verschlüsselt ist; er wird daraus
+bestimmt und herausgerechnet. Die Bridge selbst wird dafür an einer Stelle ergänzt (siehe Dockerfile).
 """
 
 import http.server
@@ -17,6 +23,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import Counter
 
 sys.path.insert(0, os.environ.get("BRIDGE_DIR", "/app"))
 import sureflap_bridge as sb  # noqa: E402
@@ -27,6 +34,63 @@ MAX_BYTES = 8 * 1024 * 1024
 
 _sperre = threading.Lock()
 _zuletzt = {}
+
+# Statusbyte der Platz-Meldung -> Richtung im Sinne der Bridge
+STATUS = {
+    0x61: "in",          # durchgegangen, rein
+    0x81: "in",          # durchgegangen, rein (zweite Variante)
+    0x62: "out",         # durchgegangen, raus
+    0x82: "out",         # durchgegangen, raus (zweite Variante)
+    0x40: "looked in",   # von außen hineingeschaut, nicht durchgegangen
+    0xD3: "out",         # unbekannter Chip raus
+}
+_korrektur = {}  # Sitzung -> Counter der gemessenen Schlüsselfehler im Byte 12
+
+
+def _schluesselfehler(bridge, hdr):
+    zaehler = _korrektur.get(hdr)
+    if not zaehler:
+        return None
+    wert, anzahl = zaehler.most_common(1)[0]
+    return wert if anzahl >= 2 else None
+
+
+def status_auswerten(bridge, b, k):
+    """Liefert (Statusbyte korrigiert, Richtung) einer 14-Byte-Platzmeldung oder (None, None)."""
+    if 12 not in k:
+        return None, None
+    hdr = b[2:4].hex()
+    roh = b[12] ^ k[12]
+    # Schlüsselfehler messen: Minute der Bewegungsmeldung (Byte 12) gegen Minute hier (Byte 11)
+    t24 = getattr(bridge, "last24_time", None) or ""
+    if 10 in k and 11 in k and len(t24) == 5 and "?" not in t24:
+        h14, m14 = b[10] ^ k[10], b[11] ^ k[11]
+        if h14 == int(t24[:2]) and m14 < 60:
+            fehler = int(t24[3:]) ^ m14
+            if fehler <= 3:
+                _korrektur.setdefault(hdr, Counter())[fehler] += 1
+    kandidaten = []
+    fehler = _schluesselfehler(bridge, hdr)
+    if fehler is not None:
+        kandidaten.append(roh ^ fehler)
+    kandidaten += [roh, roh ^ 1]
+    for wert in kandidaten:
+        if wert in STATUS:
+            return wert, STATUS[wert]
+    return roh, None
+
+
+def _richtung_aus_status(self, b, k, bisher):
+    wert, richtung = status_auswerten(self, b, k)
+    self._letzter_status = wert
+    if richtung is None:
+        return bisher
+    if richtung != bisher:
+        self.log(f"STATUS {wert:02x}: Richtung {richtung} statt {bisher}")
+    return richtung
+
+
+sb.SureFlapBridge._richtung_aus_status = _richtung_aus_status
 
 
 def _klartext(b, k):
@@ -55,9 +119,16 @@ def _eintrag(bridge, b, ereignis_vorher):
             platz = (reg - 528) // 3 + 1
             e["platz"] = platz
             e["katze"] = bridge.pets.get(platz)
+            wert = getattr(bridge, "_letzter_status", None)
+            if wert is not None:
+                e["status"] = f"{wert:02x}"
+                e["bedeutung"] = {"in": "rein", "out": "raus", "looked in": "nur hineingeschaut"}.get(
+                    STATUS.get(wert), "unbekannt")
+            bridge._letzter_status = None
         if len(b) == 24 and reg == 1024:
             if 11 in k and 12 in k:
-                e["klappenzeit"] = f"{b[11] ^ k[11]:02d}:{b[12] ^ k[12]:02d}"
+                fehler = _schluesselfehler(bridge, b[2:4].hex()) or 0
+                e["klappenzeit"] = f"{b[11] ^ k[11]:02d}:{(b[12] ^ k[12]) ^ fehler:02d}"
             if 13 in k:
                 e["richtungsbyte"] = f"{b[13] ^ k[13]:02x}"
     nachher = bridge.state.get("last_event")
