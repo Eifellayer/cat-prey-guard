@@ -29,3 +29,15 @@ Bei jedem Statuswechsel wird das Ereignis `cat_prey_guard_erkennung` ausgelöst.
 ## Erkennung
 
 Version 0.1 nutzt ein allgemeines Bild-Text-Modell (CLIP, ohne eigenes Training). Das reicht zum Ausprobieren und zum Sammeln von Bildern. Für zuverlässige Beuteerkennung wird später mit eigenen Bildern nachtrainiert.
+
+## Bilder sammeln und Beute markieren (ab 0.7.0)
+
+Ziel ist ein eigener Satz echter Bilder, mit dem die Beuteerkennung später zuverlässig wird. Bis dahin wird nichts gesperrt.
+
+1. Die Kamera zeichnet jeden Durchgang auf. Die App holt sich aus Home Assistant die passende Meldung der Katzenklappe (Option „Meldungen der Klappe“) und schreibt Katze und Richtung laut Chip dazu.
+2. Auf der Testseite unter „Durchgänge prüfen und markieren“ je Durchgang angeben: keine Beute, Maus, Vogel oder sonstige Beute.
+3. Markierte Durchgänge landen mit allen Bildern und einer `info.json` unter **Medien → cat_prey_guard_training**, je Beuteart ein Ordner. Diese Bilder löscht das Aufräumen nie.
+4. Die Auswertung darunter zeigt, wie gut der Beute-Wert pro Durchgang die markierten Fälle trennt. Daraus ergibt sich, ob und mit welcher Schwelle eine Sperre später sinnvoll wäre.
+
+Der **Beute-Wert** eines Durchgangs ist der Mittelwert des oberen Drittels der Einzelwerte aller Bilder, auf denen sicher eine Katze zu sehen ist. Er steht im Sensor „letzter Durchgang“ (`beute_wert`, `beute_verdacht`) und im Ereignis `cat_prey_guard_durchgang`.
+

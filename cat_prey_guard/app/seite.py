@@ -23,6 +23,14 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
 .galerie a{font-size:.75rem;text-decoration:none;color:inherit}
 .galerie img{width:100%;border-radius:6px;display:block}
 #testergebnis img{max-width:100%;border-radius:8px;margin-top:8px}
+.dg{border-top:1px solid var(--rand);padding:10px 0}
+.dg .kopf{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;font-size:.9rem}
+.dg .bilder{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:6px 0}
+.dg .bilder img{width:100%;border-radius:4px;display:block;border:2px solid transparent}
+.dg .bilder img.max{border-color:var(--warn)}
+.dg button{font-size:.85rem;padding:3px 8px;margin:2px 4px 2px 0}
+.dg button.an{background:var(--akzent);color:#fff}
+.verdacht{color:var(--warn);font-weight:600}
 </style></head><body>
 <h1>Cat Prey Guard <span class="hinweis" id="version"></span></h1>
 <p class="hinweis" id="k2zeile" style="display:none"><a href="k2/">Zur zweiten Kamera</a></p>
@@ -71,6 +79,22 @@ input[type=range]{width:100%} select,button{font-size:.95rem;padding:4px 8px}
 </div>
 
 <div class="karte" style="margin-top:16px">
+ <h2>Durchgänge prüfen und markieren</h2>
+ <div class="hinweis">Jeder Durchgang der Kamera bekommt die Katze aus der Meldung der Klappe (Chip). Bitte markieren,
+  ob Beute dabei war. Markierte Durchgänge werden mit allen Bildern als Trainingsbilder gesichert
+  (Medien → cat_prey_guard_training) und nie automatisch gelöscht. Der Beute-Wert gilt für den ganzen Durchgang;
+  rot umrandet ist das Bild mit dem höchsten Einzelwert. Es wird nichts gesperrt.</div>
+ <p id="sammlung" class="hinweis"></p>
+ <p><label style="display:inline">Zeigen: <select id="dg_filter">
+  <option value="alle">alle</option><option value="offen">noch nicht markiert</option>
+  <option value="verdacht">mit Beute-Verdacht</option><option value="markiert">markiert</option></select></label></p>
+ <div id="durchgaenge"></div>
+ <p><button id="dg_mehr">weitere laden</button></p>
+ <h2 style="margin-top:14px">Auswertung der Markierungen</h2>
+ <div id="auswertung" class="hinweis">Noch nichts markiert.</div>
+</div>
+
+<div class="karte" style="margin-top:16px">
  <h2>Letzte Erkennungen</h2>
  <div class="galerie" id="galerie"></div>
 </div>
@@ -98,7 +122,8 @@ async function zustand(){
    <tr><td>Systemlast (1 min)</td><td>${z.systemlast_1min??"–"}</td></tr><tr><td>Rechenkerne</td><td>${e.rechenkerne}</td></tr>
    <tr><td>Quelle</td><td>${z.quelle.art}</td></tr><tr><td>Kamera</td><td>${z.quelle.adresse||"–"}</td></tr>
    <tr><td>Ähnlichkeit zu leerem Bild</td><td>${z.ergebnis&&z.ergebnis.hintergrund_aehnlichkeit!=null?pz(z.ergebnis.hintergrund_aehnlichkeit):"–"}</td></tr>
-   ${z.quelle.status?`<tr><td>Verbindung</td><td>${z.quelle.status} (${z.quelle.verbindungsaufbauten} Aufbauten)</td></tr>`:""}`;
+   ${z.quelle.status?`<tr><td>Verbindung</td><td>${z.quelle.status} (${z.quelle.verbindungsaufbauten} Aufbauten)</td></tr>`:""}
+   ${z.quelle.bild_alter_s!=null?`<tr><td>letztes neues Bild</td><td>vor ${z.quelle.bild_alter_s} s (${z.quelle.stillstaende}× Stillstand behoben)</td></tr>`:""}`;
   $("leer_anz").textContent=z.hintergrund_bilder+" gemerkt";
   zeichneRahmen(e.ausschnitt);
   if(!geladen){geladen=true;
@@ -147,6 +172,46 @@ for(const e of ["mouseup","touchend"]) document.addEventListener(e,up);
 $("rahmen_weg").onclick=()=>fetch("api/einstellungen",{method:"POST",body:JSON.stringify({ausschnitt:""})});
 $("leer").onclick=async()=>{const r=await (await fetch("api/hintergrund",{method:"POST"})).json();$("leer_anz").textContent=(r.hintergrund_bilder??r.fehler)+" gemerkt";};
 $("leer_weg").onclick=async()=>{await fetch("api/hintergrund_loeschen",{method:"POST"});$("leer_anz").textContent="0 gemerkt";};
-zustand(); galerie(); setInterval(zustand,2000); setInterval(galerie,15000);
+const AKTION={rein:"rein",raus:"raus",reingeschaut:"nur reingeschaut",["wollte raus"]:"wollte raus"};
+const BEUTE=[["keine","keine Beute"],["maus","Maus"],["vogel","Vogel"],["sonstiges","sonstige Beute"]];
+let dgAnzahl=30;
+function auswahl(l,n){if(l.length<=n)return l.map((b,i)=>i);const r=[];for(let i=0;i<n;i++)r.push(Math.round(i*(l.length-1)/(n-1)));return r;}
+function dgHtml(d){
+ const k=d.klappe, m=(d.markierung||{}).beute||"";
+ const katze=k?`<b>${k.katze||"unbekanntes Tier"}</b> ${AKTION[k.aktion]||k.aktion} (Klappe)`:(k===null?"keine Klappenmeldung":"Klappe: noch offen");
+ const l=d.bildliste||[]; let imax=-1,bmax=-1;
+ l.forEach((b,i)=>{if(b.beute!=null&&b.katze>=0.5&&b.beute>bmax){bmax=b.beute;imax=i;}});
+ const idx=auswahl(l,6); if(imax>=0&&!idx.includes(imax)){idx[idx.length-1]=imax;idx.sort((a,b)=>a-b);}
+ const bilder=idx.map(i=>`<a href="medien/${l[i].bild}" target="_blank"><img loading="lazy" class="${i===imax?"max":""}" src="medien/${l[i].bild}" title="Katze ${pz(l[i].katze)} · Beute ${pz(l[i].beute)}"></a>`).join("");
+ const wert=d.beute_wert!=null?`<span class="${d.beute_verdacht?"verdacht":""}">Beute-Wert ${pz(d.beute_wert)}</span>`:"kein Beute-Wert";
+ const knoepfe=BEUTE.map(([w,t])=>`<button class="${m===w?"an":""}" data-zeit="${d.zeit}" data-beute="${m===w?"":w}">${t}</button>`).join("");
+ return `<div class="dg"><div class="kopf"><span>${d.zeit.replace("T"," ")}</span><span>${katze}</span>
+  <span>Kamera: ${d.richtung}</span><span>${wert}</span><span class="hinweis">${l.length} Bilder · ${d.dauer_s} s</span></div>
+  <div class="bilder">${bilder||'<span class="hinweis">keine Bilder mehr vorhanden</span>'}</div>${knoepfe}</div>`;}
+async function durchgaenge(){
+ const f=$("dg_filter").value;
+ let l=await (await fetch(`api/durchgaenge?bilder=1&anzahl=${f==="alle"?dgAnzahl:2000}`)).json();
+ if(f==="offen")l=l.filter(d=>!d.markierung); if(f==="verdacht")l=l.filter(d=>d.beute_verdacht); if(f==="markiert")l=l.filter(d=>d.markierung);
+ $("durchgaenge").innerHTML=l.slice(0,dgAnzahl).map(dgHtml).join("")||'<span class="hinweis">Keine.</span>';
+ const s=await (await fetch("api/sammlung")).json();
+ const kz=Object.entries(s.je_katze).map(([k,n])=>`${k} ${n}`).join(", ")||"–";
+ const mk=Object.entries(s.markiert).map(([k,n])=>`${k} ${n}`).join(", ")||"noch keine";
+ const vp=s.ohne_kamerabilder_24h||[];
+ $("sammlung").innerHTML=`Gesammelt: ${s.durchgaenge} Durchgänge, davon ${s.mit_klappenmeldung} mit Katze laut Klappe (${kz}). Markiert: ${mk}.`+
+  (s.klappe_24h!=null?`<br>Letzte 24 Stunden: ${s.klappe_24h} Meldungen der Klappe, davon ${vp.length} ohne Kamerabilder`+
+  (vp.length?` (${vp.map(m=>m.zeit.slice(11,16)+" "+m.katze).join(", ")})`:"")+".":"");
+ const a=await (await fetch("api/beute_auswertung")).json();
+ if(a.mit_beute+a.ohne_beute>0){
+  const z=a.schwellen.filter(x=>Math.round(x.schwelle*100)%10===0).map(x=>`<tr><td>ab ${pz(x.schwelle)}</td><td>${x.erkannt} von ${a.mit_beute}</td><td>${x.fehlalarme} von ${a.ohne_beute}</td></tr>`).join("");
+  $("auswertung").innerHTML=`<table><tr><td>Schwelle</td><td>Beute erkannt</td><td>Fehlalarme</td></tr>${z}</table>`;
+ }
+}
+$("durchgaenge").onclick=async ev=>{const b=ev.target.closest("button[data-zeit]");if(!b)return;
+ b.disabled=true;
+ await fetch("api/durchgang_markieren",{method:"POST",body:JSON.stringify({zeit:b.dataset.zeit,beute:b.dataset.beute})});
+ durchgaenge();};
+$("dg_filter").onchange=()=>{dgAnzahl=30;durchgaenge();};
+$("dg_mehr").onclick=()=>{dgAnzahl+=30;durchgaenge();};
+zustand(); galerie(); durchgaenge(); setInterval(zustand,2000); setInterval(galerie,15000);
 </script></body></html>
 """

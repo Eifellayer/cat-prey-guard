@@ -105,3 +105,27 @@ def auswerten(punkte, klappe_seite="rechts"):
         "flaeche_max": round(max(f for f, _, _ in gut), 1),
         "hell_max": round(max(h for _, _, h in gut), 2),
     }
+
+
+def beute_bewerten(bilder, katzen_schwelle=0.5):
+    """Beute für den ganzen Durchgang statt für jedes Einzelbild.
+
+    bilder: Liste von Dicts mit „katze“ und „beute“ (0..1) je ausgewertetem Bild.
+    Einzelne Bilder schlagen oft zufällig aus. Gewertet wird deshalb der Mittelwert des oberen
+    Drittels aller Bilder, auf denen sicher eine Katze zu sehen ist (mindestens drei Bilder).
+    Liefert None, wenn kein Bild sicher eine Katze zeigt.
+    """
+    werte = sorted((float(b["beute"]) for b in bilder
+                    if b.get("katze") is not None and b.get("beute") is not None and b["katze"] >= katzen_schwelle),
+                   reverse=True)
+    if not werte:
+        return None
+    oben = werte[:max(3, len(werte) // 3)]
+    mitte = len(werte) // 2
+    median = werte[mitte] if len(werte) % 2 else (werte[mitte - 1] + werte[mitte]) / 2
+    return {
+        "beute_wert": round(sum(oben) / len(oben), 4),
+        "beute_median": round(median, 4),
+        "beute_max": round(werte[0], 4),
+        "bilder_gewertet": len(werte),
+    }
