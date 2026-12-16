@@ -59,8 +59,10 @@ def ereignisse(seit, entitaet=STANDARD_ENTITAET):
     """Klappenmeldungen seit dem Zeitpunkt (lokal, ohne Zeitzone), älteste zuerst."""
     seit = max(seit, dt.datetime.now() - MAX_RUECKBLICK)
     beginn = seit.astimezone().isoformat(timespec="seconds")
+    # Ohne Endzeit liefert Home Assistant nur einen Tag ab Beginn.
+    ende = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     pfad = (f"/history/period/{urllib.parse.quote(beginn)}?filter_entity_id={urllib.parse.quote(entitaet)}"
-            "&minimal_response&no_attributes")
+            f"&end_time={urllib.parse.quote(ende)}&minimal_response&no_attributes")
     try:
         daten = json.loads(ha._anfrage(pfad, zeitlimit=30))
     except (urllib.error.URLError, OSError, ValueError) as exc:

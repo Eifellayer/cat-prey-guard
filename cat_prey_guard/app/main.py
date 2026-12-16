@@ -596,8 +596,27 @@ def alte_nachtragen():
     print(f"{len(offen)} ältere Durchgänge um Bilder und Beute-Wert ergänzt", flush=True)
 
 
+KLAPPE_NEU_PRUEFEN = Path(f"/data/klappe_neu_geprueft{ZUSATZ}")
+
+
+def klappe_neu_pruefen():
+    """0.7.0 hat nur den ersten Tag des Verlaufs gelesen. Durchgänge ohne gefundene Meldung einmal neu prüfen."""
+    if KLAPPE_NEU_PRUEFEN.exists():
+        return
+    with Z.lock:
+        for d in Z.durchgaenge:
+            if "klappe" in d and d["klappe"] is None:
+                del d["klappe"]
+    durchgaenge_speichern()
+    try:
+        KLAPPE_NEU_PRUEFEN.write_text("1")
+    except OSError:
+        pass
+
+
 def klappe_schleife():
     try:
+        klappe_neu_pruefen()
         alte_nachtragen()
     except Exception:  # noqa: BLE001
         traceback.print_exc()
