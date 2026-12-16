@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Klappenmeldungen werden für den ganzen Zeitraum gelesen, nicht nur für den ersten Tag. Ältere Durchgänge ohne gefundene Meldung werden einmal neu geprüft.
+
 ## 0.7.0
 
 Bilder sammeln für eine zuverlässigere Beuteerkennung. Weiterhin Schattenmodus: Es wird nichts gesperrt.
