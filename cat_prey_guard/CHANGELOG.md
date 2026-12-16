@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0
+
+Bilder sammeln für eine zuverlässigere Beuteerkennung. Weiterhin Schattenmodus: Es wird nichts gesperrt.
+
+- Wächter für den Kamerastrom: Kommt 30 Sekunden lang kein neues Bild oder immer wieder genau dasselbe, wird die Verbindung neu aufgebaut. Vorher konnte ein stehendes Bild unbemerkt bleiben, und Durchgänge wurden nicht aufgezeichnet. Die Testseite zeigt, wie alt das letzte neue Bild ist.
+- Jeder Durchgang bekommt die Meldung der Katzenklappe angehängt: welche Katze laut Chip und in welche Richtung. So sind die Bilder automatisch mit der richtigen Katze beschriftet. Ältere Durchgänge werden aus dem Verlauf von Home Assistant nachgetragen.
+- Beute wird pro Durchgang bewertet statt pro Einzelbild: Mittelwert des oberen Drittels aller Bilder mit sicher erkannter Katze. Einzelne Ausreißer lösen so keinen Verdacht mehr aus. Ältere Durchgänge werden aus den gespeicherten Bildern nachberechnet.
+- Neuer Bereich „Durchgänge prüfen und markieren“ auf der Testseite: Bilder je Durchgang, Katze laut Klappe, Beute-Wert und Knöpfe für keine Beute, Maus, Vogel oder sonstige Beute. Markierte Durchgänge werden mit allen Bildern unter `cat_prey_guard_training` gesichert und nie automatisch gelöscht.
+- Auswertung der Markierungen: wie viele Durchgänge mit Beute je Schwelle erkannt würden und wie viele Fehlalarme es gäbe.
+- Übersicht, wie viele Meldungen der Klappe in den letzten 24 Stunden keine Kamerabilder haben.
+- Leeres Bild: Ändert sich der Bildausschnitt, werden die gemerkten leeren Bilder verworfen. Ohne gemerkte Bilder lernt die App nach zehn ruhigen Minuten selbst eins, auch wenn das Modell das leere Bild für eine Katze hält.
+- Bis zu 2000 Durchgänge werden gespeichert (vorher 100).
+- Neue Schnittstellen: `/api/sammlung`, `/api/beute_auswertung`, `/api/durchgang_markieren`; `/api/durchgaenge` mit `anzahl` und `bilder=1`.
+- Neue Option „Meldungen der Klappe“ (Standard `sensor.catflap_last_event`).
+
 ## 0.6.4
 
 - Die Richtung eines Durchgangs kann jetzt auch senkrecht bestimmt werden: Für „Seite der Klappe im Bild“ gibt es zusätzlich „oben“ und „unten“. Das passt für Kameras, in denen die Katze von oben nach unten durchs Bild läuft.

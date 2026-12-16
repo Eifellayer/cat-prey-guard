@@ -8,6 +8,7 @@ import datetime as dt
 import io
 import json
 import os
+import shutil
 import threading
 import time
 import traceback
@@ -19,6 +20,7 @@ from PIL import Image
 
 import durchgang
 import ha
+import klappe
 from detector import ANZEIGE, Detector
 from kamera import RtspQuelle, maskiert
 from seite import SEITE
@@ -55,6 +57,7 @@ STANDARD = {
     "bewegung_sammeln": True,
     "max_bilder": 3000,
     "klappe_seite": "rechts",
+    "klappen_entitaet": klappe.STANDARD_ENTITAET,
 }
 
 # Spätestens so oft wird auch ohne Bewegung analysiert, damit der Status zurückfällt.
@@ -72,7 +75,13 @@ SENSOR_MAX_ALTER_S = 60
 RUHE_FUER_VERGLEICH_S = 5
 DURCHGANG_ENDE_S = 8
 DURCHGAENGE = Path(f"/data/durchgaenge{ZUSATZ}.json")
-DURCHGAENGE_MAX = 100
+DURCHGAENGE_MAX = 2000
+# Markierte Durchgänge (Trainingsbilder). Liegen außerhalb des Archivs, das Aufräumen löscht sie nie.
+TRAINING = Path("/media/cat_prey_guard_training")
+# Leerbild ohne gemerkten Hintergrund nur lernen, wenn so lange nichts los war.
+RUHE_OHNE_HINTERGRUND_S = 600
+# So oft werden die Meldungen der Klappe mit den Durchgängen abgeglichen.
+KLAPPE_ABGLEICH_S = 60
 
 
 def optionen_roh():
@@ -148,6 +157,9 @@ class Zustand:
         self.dg_start = None
         self.dg_katzenbilder = 0
         self.dg_beutebilder = 0
+        self.dg_bilder = []
+        self.verpasst = []
+        self.klappe_24h = None
         try:
             self.durchgaenge = json.loads(DURCHGAENGE.read_text())
         except (OSError, ValueError):
@@ -267,21 +279,48 @@ def quelle_info():
     cfg = einstellungen()
     if cfg["rtsp_url"]:
         return {"art": "RTSP direkt (eine Verbindung)", "adresse": maskiert(cfg["rtsp_url"]),
-                "status": Q.status, "fehler": Q.fehler, "verbindungsaufbauten": Q.verbindungen}
+                "status": Q.status, "fehler": Q.fehler, "verbindungsaufbauten": Q.verbindungen,
+                "bild_alter_s": Q.bild_alter(), "stillstaende": Q.stillstaende}
     return {"art": "Home-Assistant-Kamera", "adresse": cfg["kamera_entitaet"], "status": None, "fehler": None}
 
 
 class Hintergrund:
-    """Merkmale leerer Bilder (ohne Katze). Bilder, die einem davon sehr ähneln, gelten als leer."""
+    """Merkmale leerer Bilder (ohne Katze). Bilder, die einem davon sehr ähneln, gelten als leer.
+
+    Gemerkt wird auch der Bildausschnitt, zu dem die Bilder gehören. Ändert er sich, passen die
+    alten Bilder nicht mehr und werden verworfen.
+    """
 
     def __init__(self):
         self.lock = threading.Lock()
         self.liste = []
+        self.ausschnitt = None
         try:
             self.liste = list(np.load(HINTERGRUND))
         except (OSError, ValueError):
             pass
+        try:
+            self.ausschnitt = json.loads(HINTERGRUND.with_suffix(".json").read_text()).get("ausschnitt")
+        except (OSError, ValueError):
+            pass
         self.letztes_lernen = 0.0
+
+    def ausschnitt_pruefen(self, ausschnitt):
+        """Verwirft die gemerkten Bilder, wenn sie zu einem anderen Bildausschnitt gehören."""
+        ausschnitt = str(ausschnitt or "")
+        if self.ausschnitt is None:
+            self._ausschnitt_merken(ausschnitt)  # ältere Versionen: Ausschnitt nicht bekannt, übernehmen
+        elif ausschnitt != self.ausschnitt:
+            print("Bildausschnitt geändert, gemerkte leere Bilder werden verworfen", flush=True)
+            self.leeren()
+            self._ausschnitt_merken(ausschnitt)
+
+    def _ausschnitt_merken(self, ausschnitt):
+        self.ausschnitt = ausschnitt
+        try:
+            HINTERGRUND.with_suffix(".json").write_text(json.dumps({"ausschnitt": ausschnitt}))
+        except OSError:
+            pass
 
     def hinzufuegen(self, merkmal):
         with self.lock:
@@ -448,19 +487,20 @@ def durchgang_sensor_senden():
         liste = list(Z.durchgaenge)
     if not liste:
         return
-    erg = liste[-1]
+    erg = {k: v for k, v in liste[-1].items() if k != "bildliste"}
     ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_durchgang", erg.get("richtung"),
                       {"friendly_name": NAME_VORN + "letzter Durchgang", "icon": "mdi:swap-horizontal",
                        "modus": "Schattenmodus", "kamera": KAMERA, **erg,
-                       "letzte": [{k: d.get(k) for k in ("zeit", "richtung", "dauer_s", "bilder", "beutebilder")}
+                       "letzte": [{k: d.get(k) for k in ("zeit", "richtung", "dauer_s", "bilder", "beutebilder", "beute_wert")}
+                                  | {"katze": (d.get("klappe") or {}).get("katze")}
                                   for d in reversed(liste[-10:])]})
 
 
 def durchgang_abschliessen(cfg):
     """Wertet die gesammelten Bilder eines Durchgangs aus und meldet Richtung und Eckdaten."""
     punkte, start = Z.dg_punkte, Z.dg_start
-    katzenbilder, beutebilder = Z.dg_katzenbilder, Z.dg_beutebilder
-    Z.dg_punkte, Z.dg_ref, Z.dg_start, Z.dg_katzenbilder, Z.dg_beutebilder = [], None, None, 0, 0
+    katzenbilder, beutebilder, bilder = Z.dg_katzenbilder, Z.dg_beutebilder, Z.dg_bilder
+    Z.dg_punkte, Z.dg_ref, Z.dg_start, Z.dg_katzenbilder, Z.dg_beutebilder, Z.dg_bilder = [], None, None, 0, 0, []
     erg = durchgang.auswerten(punkte, cfg["klappe_seite"])
     if erg is None or katzenbilder == 0:
         return
@@ -468,6 +508,10 @@ def durchgang_abschliessen(cfg):
     erg.update({"zeit": start.isoformat(timespec="seconds"),
                 "dauer_s": round(max(0.0, (ende - start).total_seconds() - DURCHGANG_ENDE_S), 1),
                 "katzenbilder": katzenbilder, "beutebilder": beutebilder})
+    # Beute für den ganzen Durchgang bewerten (nur Schattenmodus: wird gemeldet, nichts gesperrt).
+    erg.update(durchgang.beute_bewerten(bilder, cfg["katzen_schwelle"]) or {})
+    erg["beute_verdacht"] = bool(erg.get("beute_wert") is not None and erg["beute_wert"] >= cfg["beute_schwelle"])
+    erg["bildliste"] = [b for b in bilder if b.get("bild")]
     with Z.lock:
         Z.durchgaenge = (Z.durchgaenge + [erg])[-DURCHGAENGE_MAX:]
         liste = list(Z.durchgaenge)
@@ -476,8 +520,177 @@ def durchgang_abschliessen(cfg):
     except OSError:
         pass
     durchgang_sensor_senden()
-    ha.ereignis("cat_prey_guard_durchgang", {"kamera": KAMERA, **erg})
-    print(f"Durchgang: {erg['richtung']} ({erg['bilder']} Bilder, {erg['dauer_s']} s)", flush=True)
+    ha.ereignis("cat_prey_guard_durchgang", {"kamera": KAMERA, **{k: v for k, v in erg.items() if k != "bildliste"}})
+    print(f"Durchgang: {erg['richtung']} ({erg['bilder']} Bilder, {erg['dauer_s']} s, Beute {erg.get('beute_wert')})", flush=True)
+
+
+def durchgaenge_speichern():
+    with Z.lock:
+        liste = list(Z.durchgaenge)
+    try:
+        DURCHGAENGE.write_text(json.dumps(liste))
+    except OSError as exc:
+        print("Durchgänge nicht gespeichert:", exc, flush=True)
+
+
+def klappe_abgleichen():
+    """Holt die Meldungen der Klappe und hängt sie an die Durchgänge (Katze und Richtung laut Chip)."""
+    cfg = einstellungen()
+    jetzt = dt.datetime.now()
+    with Z.lock:
+        offen = [d for d in Z.durchgaenge if "klappe" not in d]
+    seit = jetzt - dt.timedelta(hours=24)
+    if offen:
+        seit = min(seit, dt.datetime.fromisoformat(offen[0]["zeit"]) - dt.timedelta(minutes=2))
+    meldungen = klappe.ereignisse(seit, cfg["klappen_entitaet"])
+    if meldungen is None:
+        return
+    with Z.lock:
+        geaendert = klappe.zuordnen(Z.durchgaenge, meldungen, jetzt)
+        # Für die Übersicht: Klappenmeldungen der letzten 24 Stunden ohne Kamerabilder.
+        grenze = (jetzt - dt.timedelta(hours=24)).isoformat()
+        letzte = [m for m in meldungen if m["zeit"] >= grenze]
+        Z.verpasst = klappe.verpasst([d for d in Z.durchgaenge if d["zeit"] >= grenze[:19]], letzte)
+        Z.klappe_24h = len([m for m in letzte if m["katze"]])
+    if geaendert:
+        durchgaenge_speichern()
+        durchgang_sensor_senden()
+
+
+def alte_nachtragen():
+    """Ergänzt ältere Durchgänge (vor 0.7.0) um ihre Bilder und den Beute-Wert pro Durchgang.
+
+    Die Bilder liegen mit Uhrzeit im Namen im Tagesordner bzw. unter „bewegung“; die Werte je Bild
+    stehen in der JSON-Datei daneben.
+    """
+    cfg = einstellungen()
+    with Z.lock:
+        offen = [d for d in Z.durchgaenge if "bildliste" not in d]
+    if not offen:
+        return
+    for d in offen:
+        beginn = dt.datetime.fromisoformat(d["zeit"])
+        ende = beginn + dt.timedelta(seconds=float(d.get("dauer_s") or 0) + 2)
+        bilder = []
+        tage = {beginn.date().isoformat(), ende.date().isoformat()}
+        for tag in tage:
+            for basis in (MEDIEN / tag, MEDIEN / "bewegung" / tag):
+                if not basis.is_dir():
+                    continue
+                for j in basis.glob("*.json"):
+                    try:
+                        w = json.loads(j.read_text())
+                        t = dt.datetime.fromisoformat(w["zeit"])
+                    except (OSError, ValueError, KeyError):
+                        continue
+                    if beginn - dt.timedelta(seconds=1) <= t <= ende and j.with_suffix(".jpg").exists():
+                        bilder.append((t, {"bild": str(j.with_suffix(".jpg").relative_to(MEDIEN)), "katze": w.get("katze"),
+                                           "beute": w.get("beute"), "flaeche": w.get("flaeche")}))
+        bilder = [b for _, b in sorted(bilder, key=lambda x: x[0])]
+        with Z.lock:
+            d["bildliste"] = bilder
+            d.update(durchgang.beute_bewerten(bilder, cfg["katzen_schwelle"]) or {})
+            if d.get("beute_wert") is not None:
+                d["beute_verdacht"] = d["beute_wert"] >= cfg["beute_schwelle"]
+    durchgaenge_speichern()
+    print(f"{len(offen)} ältere Durchgänge um Bilder und Beute-Wert ergänzt", flush=True)
+
+
+def klappe_schleife():
+    try:
+        alte_nachtragen()
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
+    while True:
+        cfg = einstellungen()
+        if not cfg["rtsp_url"] and not cfg["kamera_entitaet"]:
+            time.sleep(KLAPPE_ABGLEICH_S)
+            continue
+        try:
+            klappe_abgleichen()
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+        time.sleep(KLAPPE_ABGLEICH_S)
+
+
+BEUTE_ARTEN = ("keine", "maus", "vogel", "sonstiges")
+
+
+def markieren(zeit, beute):
+    """Markiert einen Durchgang von Hand (Beute ja/nein) und sichert seine Bilder als Trainingsbilder.
+
+    Die Bilder werden nach TRAINING/<beute>/<Durchgang> kopiert, mit einer info.json dazu.
+    Ohne Beuteangabe wird die Markierung wieder entfernt.
+    """
+    if beute not in BEUTE_ARTEN and beute not in ("", None):
+        return None
+    with Z.lock:
+        d = next((x for x in Z.durchgaenge if x.get("zeit") == zeit), None)
+        if d is None:
+            return None
+        if beute:
+            d["markierung"] = {"beute": beute, "am": dt.datetime.now().isoformat(timespec="seconds")}
+        else:
+            d.pop("markierung", None)
+        eintrag = json.loads(json.dumps(d))
+    name = zeit.replace(":", "").replace("-", "") + (f"_k{KAMERA}" if KAMERA != "1" else "")
+    katze = (eintrag.get("klappe") or {}).get("katze")
+    if katze:
+        name += "_" + "".join(c for c in katze if c.isalnum())[:20]
+    alte = [p for p in TRAINING.glob(f"*/{name}") if p.is_dir()] if TRAINING.exists() else []
+    if beute:
+        ziel = TRAINING / beute / name
+        if alte and alte[0] != ziel:
+            ziel.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(alte[0]), str(ziel))
+            alte = alte[1:]
+        ziel.mkdir(parents=True, exist_ok=True)
+        kopiert = 0
+        for b in eintrag.get("bildliste", []):
+            quelle = (MEDIEN / b["bild"]).resolve()
+            if MEDIEN.resolve() in quelle.parents and quelle.exists():
+                (ziel / quelle.name).write_bytes(quelle.read_bytes())
+                kopiert += 1
+        (ziel / "info.json").write_text(json.dumps({**eintrag, "kamera": KAMERA}, ensure_ascii=False, indent=1))
+        eintrag["trainingsbilder"] = sum(1 for _ in ziel.glob("*.jpg"))
+    for p in alte:
+        shutil.rmtree(p, ignore_errors=True)
+    durchgaenge_speichern()
+    return eintrag
+
+
+def beute_auswertung():
+    """Wie gut trennt der Beute-Wert pro Durchgang die von Hand markierten Durchgänge?"""
+    with Z.lock:
+        markiert = [d for d in Z.durchgaenge if d.get("markierung") and d.get("beute_wert") is not None]
+    mit = sorted(d["beute_wert"] for d in markiert if d["markierung"]["beute"] in ("maus", "vogel", "sonstiges"))
+    ohne = sorted(d["beute_wert"] for d in markiert if d["markierung"]["beute"] == "keine")
+    schwellen = []
+    for i in range(30, 91, 2):
+        s = i / 100
+        schwellen.append({"schwelle": s, "erkannt": sum(v >= s for v in mit), "fehlalarme": sum(v >= s for v in ohne)})
+    return {"mit_beute": len(mit), "ohne_beute": len(ohne), "werte_mit": mit, "werte_ohne": ohne, "schwellen": schwellen}
+
+
+def sammlung():
+    """Überblick über den Stand der Bildersammlung."""
+    with Z.lock:
+        liste = list(Z.durchgaenge)
+        verpasst = list(Z.verpasst)
+        klappe_24h = Z.klappe_24h
+    marken = {}
+    for d in liste:
+        b = (d.get("markierung") or {}).get("beute")
+        if b:
+            marken[b] = marken.get(b, 0) + 1
+    katzen = {}
+    for d in liste:
+        k = (d.get("klappe") or {}).get("katze")
+        if k:
+            katzen[k] = katzen.get(k, 0) + 1
+    return {"durchgaenge": len(liste), "mit_klappenmeldung": sum(1 for d in liste if d.get("klappe")),
+            "je_katze": katzen, "markiert": marken, "klappe_24h": klappe_24h,
+            "ohne_kamerabilder_24h": verpasst}
 
 
 def durchgang_test(ordner):
@@ -581,6 +794,7 @@ def schleife():
             letzte_zeit = letzte_zeit_neu
             bild = Image.open(io.BytesIO(roh))
             bild.load()
+            H.ausschnitt_pruefen(cfg["ausschnitt"])
             bild = ausschnitt(bild, cfg["ausschnitt"])
             klein = mini(bild)
             diff = bewegung(vorher, klein)
@@ -623,7 +837,10 @@ def schleife():
                     a = ergebnis.get("hintergrund_aehnlichkeit")
                     # Nur lernen, wenn das ruhige Bild wirklich nach „keine Katze“ aussieht oder
                     # dem bekannten Hintergrund schon sehr ähnelt (z. B. Lichtwechsel).
-                    if ergebnis["katze"] < 0.5 or (a is not None and a >= 0.85):
+                    # Ohne gemerkte Bilder gäbe es sonst nie einen Anfang, wenn das Modell das leere
+                    # Bild für eine Katze hält; dann reicht eine lange Ruhe ohne Durchgang.
+                    ohne = not H.liste and ruhig >= RUHE_OHNE_HINTERGRUND_S and not Z.dg_punkte
+                    if ergebnis["katze"] < 0.5 or (a is not None and a >= 0.85) or ohne:
                         H.hinzufuegen(merkmal)
                         ergebnis["hintergrund_aehnlichkeit"] = 1.0
                     else:
@@ -648,6 +865,9 @@ def schleife():
                     bildpfad = speichern(roh, ergebnis, "Bewegung", cfg,
                                          unterordner="bewegung/" + dt.date.today().isoformat())
                     Z.letztes_speichern = jetzt
+                if Z.dg_punkte:
+                    Z.dg_bilder.append({"bild": bildpfad, "katze": ergebnis["katze"], "beute": ergebnis["beute"],
+                                        "flaeche": ergebnis.get("flaeche")})
                 if geaendert or jetzt - Z.letzter_sensor > SENSOR_MAX_ALTER_S:
                     sensoren(status, ergebnis, dauer, bildpfad)
                     Z.letzter_sensor = jetzt
@@ -724,8 +944,19 @@ class Handler(BaseHTTPRequestHandler):
         if pfad == "/api/zustand":
             return self._senden(200, Z.als_dict())
         if pfad == "/api/durchgaenge":
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            anzahl = int(q.get("anzahl", ["100"])[0])
+            mit_bildern = q.get("bilder", ["0"])[0] == "1"
             with Z.lock:
-                return self._senden(200, list(reversed(Z.durchgaenge)))
+                liste = list(reversed(Z.durchgaenge))[:max(1, anzahl)]
+            if not mit_bildern:
+                liste = [{k: v for k, v in d.items() if k != "bildliste"} for d in liste]
+            return self._senden(200, liste)
+        if pfad == "/api/sammlung":
+            return self._senden(200, sammlung())
+        if pfad == "/api/beute_auswertung":
+            return self._senden(200, beute_auswertung())
         if pfad == "/api/durchgang_test":
             from urllib.parse import parse_qs, urlparse
             ordner = parse_qs(urlparse(self.path).query).get("ordner", [dt.date.today().isoformat()])[0]
@@ -844,6 +1075,15 @@ class Handler(BaseHTTPRequestHandler):
             bild = ausschnitt(Image.open(io.BytesIO(roh)), einstellungen()["ausschnitt"])
             H.hinzufuegen(D.merkmal(bild))
             return self._senden(200, {"hintergrund_bilder": len(H.liste)})
+        if pfad == "/api/durchgang_markieren":
+            try:
+                w = json.loads(daten or b"{}")
+            except ValueError:
+                return self._senden(400, {"fehler": "ungültig"})
+            erg = markieren(str(w.get("zeit", "")), w.get("beute") or "")
+            if erg is None:
+                return self._senden(404, {"fehler": "Durchgang oder Angabe unbekannt"})
+            return self._senden(200, {k: v for k, v in erg.items() if k != "bildliste"})
         if pfad == "/api/hintergrund_loeschen":
             H.leeren()
             return self._senden(200, {"hintergrund_bilder": 0})
@@ -904,6 +1144,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if KAMERA == "1":
         threading.Thread(target=kamera2_betreiben, daemon=True).start()
+    threading.Thread(target=klappe_schleife, daemon=True).start()
     print(f"Cat Prey Guard {VERSION} gestartet (Kamera {KAMERA}), Testseite auf Port {PORT}", flush=True)
     with Z.lock:
         Z.status = "lädt Modell (beim ersten Start einige Minuten)"
