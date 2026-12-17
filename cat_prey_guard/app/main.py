@@ -801,6 +801,8 @@ def schleife():
             if not cfg["rtsp_url"] and not cfg["kamera_entitaet"]:
                 with Z.lock:
                     Z.status = "keine Kamera eingerichtet"
+                    # Fehler einer früher eingetragenen Kamera nicht weiter anzeigen.
+                    Z.fehler = None
                 time.sleep(5)
                 continue
             roh, letzte_zeit_neu = bild_holen(cfg, letzte_zeit)
