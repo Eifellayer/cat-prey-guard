@@ -36,7 +36,7 @@ MUSTER = re.compile(r"^\s*(?P<wer>.+?)\s+(?P<was>looked in|tried to go out|went 
 
 
 def zerlegen(text):
-    """„Luna in · 07:33“ -> („Luna“, „rein“). Unbekannte Tiere („A pet …“, „slot_0 …“) ohne Namen."""
+    """„Name in · 08:00“ -> („Name“, „rein“). Unbekannte Tiere („A pet …“, „slot_0 …“) ohne Namen."""
     m = MUSTER.match(str(text or ""))
     if not m:
         return None, None
