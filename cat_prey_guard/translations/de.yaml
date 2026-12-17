@@ -64,4 +64,4 @@ configuration:
     description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt (links, rechts, oben oder unten).
   klappen_entitaet:
     name: Meldungen der Klappe
-    description: Sensor mit der letzten Meldung der Katzenklappe (z. B. „Name in · 07:33“). Damit bekommt jeder Durchgang der Kamera die Katze und Richtung laut Chip. Leer lassen für den Standard.
+    description: Sensor mit der letzten Meldung der Katzenklappe (z. B. „Name in · 08:00“). Damit bekommt jeder Durchgang der Kamera die Katze und Richtung laut Chip. Leer lassen für den Standard.
