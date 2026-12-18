@@ -1,7 +1,7 @@
 configuration:
   rtsp_url:
     name: RTSP-Adresse der Kamera
-    description: "Ohne Zugangsdaten, z. B. rtsp://192.168.2.103:554/h264/ch1/sub/av_stream. Wenn gesetzt, hält die App genau eine Verbindung zur Kamera offen."
+    description: "Ohne Zugangsdaten, z. B. rtsp://<kamera-ip>:554/h264/ch1/sub/av_stream. Wenn gesetzt, hält die App genau eine Verbindung zur Kamera offen."
   rtsp_benutzer:
     name: RTSP-Benutzer
     description: Bei EZVIZ meist admin.
@@ -49,7 +49,7 @@ configuration:
     description: Ältere Bilder werden automatisch gelöscht.
   klappe_seite:
     name: Seite der Klappe im Bild
-    description: Auf welcher Bildseite die Klappe liegt. Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt.
+    description: Auf welcher Bildseite die Klappe liegt (links, rechts, oben oder unten). Daraus ergibt sich, ob ein Durchgang als rein oder raus gilt. Liegt der Weg der Katze im Bild von oben nach unten, oben oder unten wählen.
   rtsp_url_2:
     name: Zweite Kamera – RTSP-Adresse
     description: "Leer lassen, wenn es nur eine Kamera gibt. Ohne Zugangsdaten eintragen. Die zweite Kamera wird getrennt ausgewertet und hat eine eigene Testseite."
@@ -61,10 +61,13 @@ configuration:
     description: Passwort für den lokalen Zugriff auf die zweite Kamera.
   klappe_seite_2:
     name: Zweite Kamera – Seite der Klappe im Bild
-    description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt.
+    description: Auf welcher Bildseite die Klappe bei der zweiten Kamera liegt (links, rechts, oben oder unten).
   waschbaer_schwelle:
     name: Waschbär-Schwelle
     description: Ab dieser Wahrscheinlichkeit gilt ein Waschbär als erkannt (Standard 0,6). Es wird nur gemeldet, nichts gesperrt.
   benachrichtigung:
     name: Benachrichtigung bei Waschbär
     description: "Benachrichtigungsdienst für eine Nachricht mit Foto, z. B. notify.mobile_app_<handy>. Leer = nur Ereignis und Sensor, keine Nachricht."
+  klappen_entitaet:
+    name: Meldungen der Klappe
+    description: Sensor mit der letzten Meldung der Katzenklappe (z. B. „Name in · 08:00“). Damit bekommt jeder Durchgang der Kamera die Katze und Richtung laut Chip. Leer lassen für den Standard.

@@ -1,11 +1,47 @@
 # Changelog
 
-## Nächste Version (noch nicht veröffentlicht)
+## 0.7.3
 
 - Waschbär-Meldung im Schattenmodus: eigene Erkennungsklasse „Waschbär“. Bei einem Treffer gibt es den Status „Waschbär“, das Bild wird im Archiv mit dieser Kennzeichnung gespeichert, das Ereignis `cat_prey_guard_waschbaer` wird ausgelöst und der Sensor „letzter Waschbär“ gesetzt. Ist ein Benachrichtigungsdienst eingetragen, kommt eine Nachricht mit Foto aufs Handy, höchstens alle 10 Minuten. An der Klappe wird nichts gesteuert.
 - Neue Einstellungen: Waschbär-Schwelle und Benachrichtigungsdienst.
 - Bilder mit Waschbär zählen bei einem Durchgang nicht als Katzenbilder.
 - Beim ersten Start nach dem Update werden die Textmerkmale einmalig neu berechnet (neue Klasse).
+
+## 0.7.2
+
+- Ist die erste Kamera nicht eingerichtet, die zweite aber schon, öffnet das Panel gleich die Seite der zweiten Kamera statt einer leeren ersten.
+- Eine nicht eingerichtete erste Kamera meldet keine alten Durchgänge mehr an Home Assistant und zeigt keinen Fehler einer früher eingetragenen Kamera mehr an.
+- „Durchgänge prüfen“ und „Letzte Erkennungen“ zeigen nur noch Bilder, die es noch gibt. Gelöschte Bilder erscheinen nicht mehr als leere Kästchen.
+- „Letzte Erkennungen“ der ersten Kamera zeigt nur noch deren eigene Bilder.
+
+## 0.7.1
+
+- Klappenmeldungen werden für den ganzen Zeitraum gelesen, nicht nur für den ersten Tag. Ältere Durchgänge ohne gefundene Meldung werden einmal neu geprüft.
+
+## 0.7.0
+
+Bilder sammeln für eine zuverlässigere Beuteerkennung. Weiterhin Schattenmodus: Es wird nichts gesperrt.
+
+- Wächter für den Kamerastrom: Kommt 30 Sekunden lang kein neues Bild oder immer wieder genau dasselbe, wird die Verbindung neu aufgebaut. Vorher konnte ein stehendes Bild unbemerkt bleiben, und Durchgänge wurden nicht aufgezeichnet. Die Testseite zeigt, wie alt das letzte neue Bild ist.
+- Jeder Durchgang bekommt die Meldung der Katzenklappe angehängt: welche Katze laut Chip und in welche Richtung. So sind die Bilder automatisch mit der richtigen Katze beschriftet. Ältere Durchgänge werden aus dem Verlauf von Home Assistant nachgetragen.
+- Beute wird pro Durchgang bewertet statt pro Einzelbild: Mittelwert des oberen Drittels aller Bilder mit sicher erkannter Katze. Einzelne Ausreißer lösen so keinen Verdacht mehr aus. Ältere Durchgänge werden aus den gespeicherten Bildern nachberechnet.
+- Neuer Bereich „Durchgänge prüfen und markieren“ auf der Testseite: Bilder je Durchgang, Katze laut Klappe, Beute-Wert und Knöpfe für keine Beute, Maus, Vogel oder sonstige Beute. Markierte Durchgänge werden mit allen Bildern unter `cat_prey_guard_training` gesichert und nie automatisch gelöscht.
+- Auswertung der Markierungen: wie viele Durchgänge mit Beute je Schwelle erkannt würden und wie viele Fehlalarme es gäbe.
+- Übersicht, wie viele Meldungen der Klappe in den letzten 24 Stunden keine Kamerabilder haben.
+- Leeres Bild: Ändert sich der Bildausschnitt, werden die gemerkten leeren Bilder verworfen. Ohne gemerkte Bilder lernt die App nach zehn ruhigen Minuten selbst eins, auch wenn das Modell das leere Bild für eine Katze hält.
+- Bis zu 2000 Durchgänge werden gespeichert (vorher 100).
+- Neue Schnittstellen: `/api/sammlung`, `/api/beute_auswertung`, `/api/durchgang_markieren`; `/api/durchgaenge` mit `anzahl` und `bilder=1`.
+- Neue Option „Meldungen der Klappe“ (Standard `sensor.catflap_last_event`).
+
+## 0.6.4
+
+- Die Richtung eines Durchgangs kann jetzt auch senkrecht bestimmt werden: Für „Seite der Klappe im Bild“ gibt es zusätzlich „oben“ und „unten“. Das passt für Kameras, in denen die Katze von oben nach unten durchs Bild läuft.
+- Beispiel in der Beschreibung der Option „RTSP-Adresse der Kamera“ verwendet jetzt einen neutralen Platzhalter statt einer konkreten Adresse.
+
+## 0.6.3
+
+- Neuer Ordner „aktuell“ je Kamera mit Kopien der neuesten 300 Katzenbilder. Bildergalerien mit einer Höchstzahl an Bildern zeigen damit immer die jüngsten Aufnahmen statt älterer Tage.
+- Die erste Kamera zählt und löscht beim Aufräumen nur noch ihre eigenen Bilder, nicht mehr die Ordner weiterer Kameras.
 
 ## 0.6.2
 

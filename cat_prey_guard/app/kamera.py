@@ -13,6 +13,9 @@ import time
 import urllib.parse
 
 WARTEZEIT_NEUVERBINDUNG = (5, 15, 30, 60)
+# Kommt so lange kein neues Bild (oder immer wieder genau dasselbe), wird die Verbindung neu aufgebaut.
+# Das Kamerabild trägt eine sekündlich wechselnde Uhrzeit; gleiche Bilder heißen: der Strom steht.
+STILLSTAND_S = 30
 
 
 def url_mit_zugang(url, benutzer, passwort):
@@ -36,6 +39,8 @@ class RtspQuelle:
         self._lock = threading.Lock()
         self._bild = None
         self._zeit = 0.0
+        self._neu = 0.0
+        self.stillstaende = 0
         self._parameter = None
         self._thread = None
         self._stopp = threading.Event()
@@ -66,6 +71,19 @@ class RtspQuelle:
         with self._lock:
             return self._bild, self._zeit
 
+    def bild_alter(self):
+        """Sekunden seit dem letzten neuen (nicht gleichen) Bild, None ohne Bild."""
+        return round(time.monotonic() - self._neu, 1) if self._neu else None
+
+    def _waechter(self, prozess, stopp, start):
+        """Beendet ffmpeg, wenn der Strom steht: keine neuen Bilder oder nur noch dasselbe Bild."""
+        while not stopp.wait(5) and prozess.poll() is None:
+            if time.monotonic() - max(self._neu, start) > STILLSTAND_S:
+                self.stillstaende += 1
+                print(f"Kamerabild steht seit über {STILLSTAND_S} s still, Verbindung wird neu aufgebaut", flush=True)
+                prozess.terminate()
+                return
+
     def _lauf(self, parameter, stopp):
         url, benutzer, passwort, rate = parameter
         quelle = url_mit_zugang(url, benutzer, passwort)
@@ -85,9 +103,12 @@ class RtspQuelle:
             start = time.monotonic()
             try:
                 self._prozess = subprocess.Popen(befehl, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                threading.Thread(target=self._waechter, args=(self._prozess, stopp, start), daemon=True).start()
                 self._lesen(self._prozess.stdout, stopp)
                 fehler = (self._prozess.stderr.read() or b"").decode(errors="replace").strip()
                 self._prozess.wait(timeout=5)
+                if not fehler and self._prozess.returncode and self._prozess.returncode < 0:
+                    fehler = "Kamerabild stand still"
             except Exception as exc:  # noqa: BLE001
                 fehler = f"{type(exc).__name__}: {exc}"
             if stopp.is_set():
@@ -118,6 +139,9 @@ class RtspQuelle:
                     break
                 bild = puffer[anfang:ende + 2]
                 puffer = puffer[ende + 2:]
+                if bild == self._bild:
+                    continue  # gleiches Bild wie zuvor: zählt nicht als neu
+                self._neu = time.monotonic()
                 with self._lock:
                     self._bild = bild
                     self._zeit = time.monotonic()
