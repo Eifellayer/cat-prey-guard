@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Ist die erste Kamera nicht eingerichtet, die zweite aber schon, öffnet das Panel gleich die Seite der zweiten Kamera statt einer leeren ersten.
+- Eine nicht eingerichtete erste Kamera meldet keine alten Durchgänge mehr an Home Assistant und zeigt keinen Fehler einer früher eingetragenen Kamera mehr an.
+- „Durchgänge prüfen“ und „Letzte Erkennungen“ zeigen nur noch Bilder, die es noch gibt. Gelöschte Bilder erscheinen nicht mehr als leere Kästchen.
+- „Letzte Erkennungen“ der ersten Kamera zeigt nur noch deren eigene Bilder.
+
 ## 0.7.1
 
 - Klappenmeldungen werden für den ganzen Zeitraum gelesen, nicht nur für den ersten Tag. Ältere Durchgänge ohne gefundene Meldung werden einmal neu geprüft.

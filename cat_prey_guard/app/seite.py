@@ -110,6 +110,8 @@ let geladen=false;
 async function zustand(){
  try{
   const z=await (await fetch("api/zustand")).json();
+  // Ist nur die zweite Kamera eingerichtet, gleich deren Seite zeigen statt einer leeren ersten.
+  if(z.kamera==="1"&&!z.eingerichtet&&z.kamera2_eingerichtet&&!location.hash.includes("k1")){location.replace("k2/");return;}
   if(z.kamera==="1"&&z.kamera2_eingerichtet){$("k2zeile").style.display="block";}
   if(z.kamera!=="1"){$("version").textContent="Kamera "+z.kamera;}
   $("version").textContent="v"+z.version;

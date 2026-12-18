@@ -107,6 +107,12 @@ def einstellungen():
     return werte
 
 
+def eingerichtet(cfg=None):
+    """Ob für diese Kamera eine Bildquelle eingetragen ist."""
+    cfg = cfg or einstellungen()
+    return bool(cfg["rtsp_url"] or cfg["kamera_entitaet"])
+
+
 def eigene_speichern(**werte):
     try:
         alt = json.loads(EIGENE.read_text())
@@ -182,6 +188,7 @@ class Zustand:
                 "quelle": quelle_info(),
                 "hintergrund_bilder": len(H.liste),
                 "kamera": KAMERA,
+                "eingerichtet": eingerichtet(),
                 "kamera2_eingerichtet": bool(optionen_roh().get("rtsp_url_2")),
             }
 
@@ -485,7 +492,7 @@ def durchgang_sensor_senden():
     """
     with Z.lock:
         liste = list(Z.durchgaenge)
-    if not liste:
+    if not liste or not eingerichtet():
         return
     erg = {k: v for k, v in liste[-1].items() if k != "bildliste"}
     ha.zustand_setzen(f"sensor.cat_prey_guard{ZUSATZ}_durchgang", erg.get("richtung"),
@@ -973,6 +980,10 @@ class Handler(BaseHTTPRequestHandler):
                 liste = list(reversed(Z.durchgaenge))[:max(1, anzahl)]
             if not mit_bildern:
                 liste = [{k: v for k, v in d.items() if k != "bildliste"} for d in liste]
+            else:
+                # Gelöschte Bilder (Aufräumen oder von Hand) nicht als leere Kästchen anzeigen.
+                liste = [{**d, "bildliste": [b for b in d.get("bildliste") or []
+                                             if b.get("bild") and (MEDIEN / b["bild"]).is_file()]} for d in liste]
             return self._senden(200, liste)
         if pfad == "/api/sammlung":
             return self._senden(200, sammlung())
@@ -1019,7 +1030,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._senden(404, {"fehler": "nicht gefunden"})
         if pfad == "/api/ereignisse":
             liste = []
-            for j in sorted(MEDIEN.rglob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
+            jsons = [j for j in MEDIEN.rglob("*.json") if j.with_suffix(".jpg").is_file()
+                     and j.relative_to(MEDIEN).parts[0] not in ANDERE_KAMERAS | {"aktuell"}]
+            for j in sorted(jsons, key=lambda p: p.stat().st_mtime, reverse=True)[:30]:
                 try:
                     d = json.loads(j.read_text())
                     d["bild"] = str(j.with_suffix(".jpg").relative_to(MEDIEN))
