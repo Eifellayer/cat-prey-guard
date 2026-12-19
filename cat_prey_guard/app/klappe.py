@@ -135,3 +135,18 @@ def verpasst(durchgaenge, meldungen):
         if not any(von <= t <= bis for von, bis in fenster):
             ohne.append(m)
     return ohne
+
+
+def katze_per_chip(meldungen, von, bis):
+    """Erste Klappenmeldung mit Katzennamen zwischen von und bis (lokal, ohne Zeitzone), sonst None.
+
+    Ein Waschbär oder anderes fremdes Tier hat keinen angelernten Chip. Meldet die Klappe in dieser
+    Zeit eine eigene Katze, war das Tier vor der Kamera diese Katze.
+    """
+    for m in meldungen or []:
+        if m.get("katze") is None:
+            continue
+        t = dt.datetime.fromisoformat(m["zeit"])
+        if von <= t <= bis:
+            return m
+    return None

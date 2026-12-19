@@ -86,6 +86,14 @@ RUHE_OHNE_HINTERGRUND_S = 600
 KLAPPE_ABGLEICH_S = 60
 # Waschbär-Meldung: höchstens einmal in diesem Abstand aufs Handy, Bilder werden trotzdem alle gespeichert.
 WASCHBAER_PAUSE_S = 600
+# Das Modell hält eigene Katzen im Infrarotbild oft für Waschbären. Gemeldet wird deshalb erst,
+# wenn so lange nach dem letzten Waschbär-Bild keine angelernte Katze per Chip an der Klappe war.
+WASCHBAER_WARTEN_S = 60
+# Zeitfenster um die Waschbär-Bilder, in dem eine Chipmeldung als dieselbe Begegnung gilt (Sekunden).
+WASCHBAER_CHIP_VOR_S = 30
+WASCHBAER_CHIP_NACH_S = 45
+# Einzelne Ausreißer-Bilder zählen nicht als Waschbär.
+WASCHBAER_MIN_BILDER = 3
 KATZEN_STATUS = ("Katze ohne Beute", "Katze mit Beute")
 
 
@@ -174,6 +182,8 @@ class Zustand:
         self.verpasst = []
         self.klappe_24h = None
         self.letzte_waschbaer_meldung = 0.0
+        self.wb_kandidat = None
+        self.wb_verworfen = []
         try:
             self.durchgaenge = json.loads(DURCHGAENGE.read_text())
         except (OSError, ValueError):
@@ -198,6 +208,7 @@ class Zustand:
                 "kamera": KAMERA,
                 "eingerichtet": eingerichtet(),
                 "kamera2_eingerichtet": bool(optionen_roh().get("rtsp_url_2")),
+                "waschbaer_verworfen": list(self.wb_verworfen),
             }
 
 
@@ -798,6 +809,63 @@ def waschbaer_melden(ergebnis, bildpfad):
     print(f"Waschbär erkannt ({ergebnis.get('waschbaer')}), gemeldet", flush=True)
 
 
+def waschbaer_vormerken(ergebnis, bildpfad):
+    """Merkt ein Waschbär-Bild vor. Gemeldet wird erst nach der Gegenprüfung mit der Klappe."""
+    jetzt = dt.datetime.now()
+    with Z.lock:
+        k = Z.wb_kandidat
+        if k is None:
+            k = Z.wb_kandidat = {"erste": jetzt, "bilder": 0, "ergebnis": ergebnis, "bild": bildpfad}
+        k["letzte"] = jetzt
+        k["bilder"] += 1
+        if (ergebnis.get("waschbaer") or 0) >= (k["ergebnis"].get("waschbaer") or 0):
+            k["ergebnis"], k["bild"] = ergebnis, bildpfad
+
+
+def waschbaer_pruefen(k, meldungen):
+    """Entscheidet über einen abgeschlossenen Waschbär-Verdacht. Gibt den Grund zurück, oder None,
+    wenn gemeldet werden soll."""
+    if k["bilder"] < WASCHBAER_MIN_BILDER:
+        return f"nur {k['bilder']} Bild(er)"
+    if meldungen is None:
+        return None  # Klappe nicht lesbar: lieber melden als einen echten Waschbären verpassen
+    von = k["erste"] - dt.timedelta(seconds=WASCHBAER_CHIP_VOR_S)
+    bis = k["letzte"] + dt.timedelta(seconds=WASCHBAER_CHIP_NACH_S)
+    m = klappe.katze_per_chip(meldungen, von, bis)
+    if m:
+        return f"{m['katze']} per Chip ({m['aktion']}, {m['zeit'][11:19]})"
+    return None
+
+
+def waschbaer_schleife():
+    while True:
+        time.sleep(10)
+        with Z.lock:
+            k = Z.wb_kandidat
+            if k is None or (dt.datetime.now() - k["letzte"]).total_seconds() < WASCHBAER_WARTEN_S:
+                continue
+            Z.wb_kandidat = None
+        try:
+            meldungen = None
+            if k["bilder"] >= WASCHBAER_MIN_BILDER:
+                seit = k["erste"] - dt.timedelta(seconds=WASCHBAER_CHIP_VOR_S)
+                meldungen = klappe.ereignisse(seit, einstellungen()["klappen_entitaet"])
+            grund = waschbaer_pruefen(k, meldungen)
+            if grund:
+                print(f"Waschbär-Verdacht verworfen: {grund}", flush=True)
+                with Z.lock:
+                    Z.wb_verworfen = (Z.wb_verworfen + [{"zeit": k["erste"].isoformat(timespec="seconds"),
+                                                         "bilder": k["bilder"], "bild": k["bild"],
+                                                         "grund": grund}])[-20:]
+                continue
+            jetzt = time.monotonic()
+            if jetzt - Z.letzte_waschbaer_meldung > WASCHBAER_PAUSE_S:
+                Z.letzte_waschbaer_meldung = jetzt
+                waschbaer_melden(k["ergebnis"], k["bild"])
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+
+
 def sensoren(status, ergebnis, dauer_ms, bildpfad):
     attr = {
         "friendly_name": NAME_VORN + "Erkennung",
@@ -934,9 +1002,8 @@ def schleife():
                 if Z.dg_punkte:
                     Z.dg_bilder.append({"bild": bildpfad, "katze": ergebnis["katze"], "beute": ergebnis["beute"],
                                         "flaeche": ergebnis.get("flaeche")})
-                if status == "Waschbär" and jetzt - Z.letzte_waschbaer_meldung > WASCHBAER_PAUSE_S:
-                    Z.letzte_waschbaer_meldung = jetzt
-                    waschbaer_melden(ergebnis, bildpfad)
+                if status == "Waschbär":
+                    waschbaer_vormerken(ergebnis, bildpfad)
                 if geaendert or jetzt - Z.letzter_sensor > SENSOR_MAX_ALTER_S:
                     sensoren(status, ergebnis, dauer, bildpfad)
                     Z.letzter_sensor = jetzt
@@ -1220,6 +1287,7 @@ def main():
     if KAMERA == "1":
         threading.Thread(target=kamera2_betreiben, daemon=True).start()
     threading.Thread(target=klappe_schleife, daemon=True).start()
+    threading.Thread(target=waschbaer_schleife, daemon=True).start()
     print(f"Cat Prey Guard {VERSION} gestartet (Kamera {KAMERA}), Testseite auf Port {PORT}", flush=True)
     with Z.lock:
         Z.status = "lädt Modell (beim ersten Start einige Minuten)"

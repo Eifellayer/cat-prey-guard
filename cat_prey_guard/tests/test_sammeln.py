@@ -125,3 +125,40 @@ def test_markieren_und_alte_nachtragen(tmp_path, monkeypatch):
     assert not list((tmp_path / "training").glob("*/*"))
     assert "markierung" not in main.Z.durchgaenge[0]
     assert main.markieren("2026-01-01T08:00:10", "elefant") is None
+
+
+def _kandidat(erste, letzte, bilder=5):
+    return {"erste": dt.datetime.fromisoformat(erste), "letzte": dt.datetime.fromisoformat(letzte),
+            "bilder": bilder, "ergebnis": {"waschbaer": 0.7}, "bild": None}
+
+
+def test_waschbaer_verworfen_wenn_eigene_katze_per_chip():
+    main = pytest.importorskip("main")
+    k = _kandidat("2026-01-01T06:10:55", "2026-01-01T06:11:04")
+    m = [_m("2026-01-01T06:11:15", "Mieze", "raus")]
+    assert "Mieze" in main.waschbaer_pruefen(k, m)
+
+
+def test_waschbaer_gemeldet_ohne_chip():
+    main = pytest.importorskip("main")
+    k = _kandidat("2026-01-01T06:10:55", "2026-01-01T06:11:04")
+    m = [_m("2026-01-01T06:11:15", None, "raus"), _m("2026-01-01T07:00:00", "Mieze")]
+    assert main.waschbaer_pruefen(k, m) is None
+
+
+def test_waschbaer_gemeldet_wenn_klappe_nicht_lesbar():
+    main = pytest.importorskip("main")
+    assert main.waschbaer_pruefen(_kandidat("2026-01-01T06:10:55", "2026-01-01T06:11:04"), None) is None
+
+
+def test_waschbaer_einzelbild_verworfen():
+    main = pytest.importorskip("main")
+    k = _kandidat("2026-01-01T06:10:55", "2026-01-01T06:10:55", bilder=1)
+    assert main.waschbaer_pruefen(k, []) is not None
+
+
+def test_katze_per_chip_fenster():
+    m = [_m("2026-01-01T06:00:00", "Mieze"), _m("2026-01-01T06:11:10", "Minka")]
+    t = dt.datetime.fromisoformat
+    assert klappe.katze_per_chip(m, t("2026-01-01T06:10:00"), t("2026-01-01T06:12:00"))["katze"] == "Minka"
+    assert klappe.katze_per_chip(m, t("2026-01-01T06:20:00"), t("2026-01-01T06:30:00")) is None

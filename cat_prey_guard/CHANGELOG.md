@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4
+
+- Waschbär-Meldung nur noch, wenn wirklich ein fremdes Tier da ist: Das Modell hält eigene Katzen im Infrarotbild oft für Waschbären. Die App wartet deshalb nach dem letzten Waschbär-Bild eine Minute und fragt die Klappe. Hat sie in dieser Zeit eine angelernte Katze per Chip erkannt, wird nichts gemeldet. Einzelne Ausreißer (weniger als drei Waschbär-Bilder) werden ebenfalls nicht gemeldet.
+- Verworfene Verdachtsfälle stehen mit Grund im Protokoll und unter `waschbaer_verworfen` in `/api/status`.
+
 ## 0.7.3
 
 - Waschbär-Meldung im Schattenmodus: eigene Erkennungsklasse „Waschbär“. Bei einem Treffer gibt es den Status „Waschbär“, das Bild wird im Archiv mit dieser Kennzeichnung gespeichert, das Ereignis `cat_prey_guard_waschbaer` wird ausgelöst und der Sensor „letzter Waschbär“ gesetzt. Ist ein Benachrichtigungsdienst eingetragen, kommt eine Nachricht mit Foto aufs Handy, höchstens alle 10 Minuten. An der Klappe wird nichts gesteuert.

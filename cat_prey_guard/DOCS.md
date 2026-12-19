@@ -20,7 +20,7 @@ Lokale Beuteerkennung für die Katzenklappe. Version 0.1 läuft im **Schattenmod
 
 ## Waschbär-Meldung
 
-Erkennt die App einen Waschbären, wird das Ereignis `cat_prey_guard_waschbaer` ausgelöst (mit Wahrscheinlichkeit, Bildpfad und Medienpfad für Benachrichtigungen). Trägt man unter „Benachrichtigung bei Waschbär“ einen Dienst wie `notify.mobile_app_<handy>` ein, schickt die App selbst eine Nachricht mit Foto, höchstens alle 10 Minuten. Die Klappe wird dabei nicht gesteuert.
+Erkennt die App einen Waschbären, wartet sie eine Minute nach dem letzten Waschbär-Bild und prüft die Meldungen der Klappe. Hat die Klappe in dieser Zeit eine angelernte Katze per Chip gesehen, war es eine eigene Katze und es wird nichts gemeldet. Ebenso bei weniger als drei Waschbär-Bildern. Sonst wird das Ereignis `cat_prey_guard_waschbaer` ausgelöst (mit Wahrscheinlichkeit, Bildpfad und Medienpfad für Benachrichtigungen). Trägt man unter „Benachrichtigung bei Waschbär“ einen Dienst wie `notify.mobile_app_<handy>` ein, schickt die App selbst eine Nachricht mit Foto, höchstens alle 10 Minuten. Die Klappe wird dabei nicht gesteuert.
 
 Bei jedem Statuswechsel wird das Ereignis `cat_prey_guard_erkennung` ausgelöst. Bilder liegen unter **Medien → cat_prey_guard**.
 
