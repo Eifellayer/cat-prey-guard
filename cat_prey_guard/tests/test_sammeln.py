@@ -162,3 +162,43 @@ def test_katze_per_chip_fenster():
     t = dt.datetime.fromisoformat
     assert klappe.katze_per_chip(m, t("2026-01-01T06:10:00"), t("2026-01-01T06:12:00"))["katze"] == "Minka"
     assert klappe.katze_per_chip(m, t("2026-01-01T06:20:00"), t("2026-01-01T06:30:00")) is None
+
+
+def _puffer(beginn, sekunden, fps=3):
+    t0 = dt.datetime.fromisoformat(beginn)
+    return [(t0 + dt.timedelta(seconds=i / fps), b"x") for i in range(int(sekunden * fps))]
+
+
+def test_zu_sichern_meldung_ohne_durchgang():
+    puffer = _puffer("2026-01-01T02:54:00", 120)
+    jetzt = dt.datetime.fromisoformat("2026-01-01T02:56:00")
+    erledigt = set()
+    auswahl = klappe.zu_sichern(puffer, [_m("2026-01-01T02:55:00", None, "raus")], [], jetzt, erledigt)
+    assert len(auswahl) == 1
+    m, bilder = auswahl[0]
+    assert 0 < len(bilder) <= klappe.SICHERN_MAX_BILDER
+    assert bilder[0][0] >= dt.datetime.fromisoformat("2026-01-01T02:54:40")
+    assert bilder[-1][0] <= dt.datetime.fromisoformat("2026-01-01T02:55:10")
+    assert "2026-01-01T02:55:00" in erledigt
+    # Beim nächsten Abgleich nicht noch einmal.
+    assert klappe.zu_sichern(puffer, [m], [], jetzt, erledigt) == []
+
+
+def test_zu_sichern_nicht_bei_durchgang_und_wartet_auf_nachlauf():
+    puffer = _puffer("2026-01-01T02:54:00", 120)
+    erledigt = set()
+    jetzt = dt.datetime.fromisoformat("2026-01-01T02:56:00")
+    assert klappe.zu_sichern(puffer, [_m("2026-01-01T02:55:00", "Mieze")], [_dg("2026-01-01T02:54:55")], jetzt, erledigt) == []
+    assert "2026-01-01T02:55:00" in erledigt
+    erledigt = set()
+    frueh = dt.datetime.fromisoformat("2026-01-01T02:55:05")
+    assert klappe.zu_sichern(puffer, [_m("2026-01-01T02:55:00", "Mieze")], [], frueh, erledigt) == []
+    assert not erledigt
+
+
+def test_zu_sichern_zu_alt_fuer_puffer():
+    puffer = _puffer("2026-01-01T03:00:00", 60)
+    erledigt = set()
+    jetzt = dt.datetime.fromisoformat("2026-01-01T03:01:00")
+    assert klappe.zu_sichern(puffer, [_m("2026-01-01T02:55:00", "Mieze")], [], jetzt, erledigt) == []
+    assert "2026-01-01T02:55:00" in erledigt

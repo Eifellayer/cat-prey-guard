@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5
+
+- Durchgänge, auf denen nur „Waschbär“ erkannt wurde, werden jetzt auch gespeichert und erscheinen unter „Durchgänge prüfen“. Nachts im Infrarotbild hält das Modell eigene Katzen oft für Waschbären; solche Durchgänge fehlten bisher in der Liste, obwohl die Bilder im Archiv lagen.
+- Meldet die Klappe einen Durchgang (auch einen ohne erkannten Chip), zu dem die Kamera nichts aufgezeichnet hat, werden die Bilder von 20 Sekunden vorher bis 10 Sekunden danach aus einem Zwischenspeicher gesichert, Ordner `klappe/<Tag>`. So gibt es auch dann Bilder, wenn die Bewegungserkennung eine Katze verpasst.
+- Weiterhin Schattenmodus: An der Klappe wird nichts gesteuert.
+
 ## 0.7.4
 
 - Waschbär-Meldung nur noch, wenn wirklich ein fremdes Tier da ist: Das Modell hält eigene Katzen im Infrarotbild oft für Waschbären. Die App wartet deshalb nach dem letzten Waschbär-Bild eine Minute und fragt die Klappe. Hat sie in dieser Zeit eine angelernte Katze per Chip erkannt, wird nichts gemeldet. Einzelne Ausreißer (weniger als drei Waschbär-Bilder) werden ebenfalls nicht gemeldet.

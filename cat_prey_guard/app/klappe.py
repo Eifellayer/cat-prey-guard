@@ -150,3 +150,45 @@ def katze_per_chip(meldungen, von, bis):
         if von <= t <= bis:
             return m
     return None
+
+
+# Bilder rund um eine Klappenmeldung, zu der die Kamera selbst nichts aufgezeichnet hat (Sekunden).
+SICHERN_VOR_S = 20
+SICHERN_NACH_S = 10
+# Höchstens so viele Bilder je Meldung sichern.
+SICHERN_MAX_BILDER = 45
+
+
+def zu_sichern(puffer, meldungen, durchgaenge, jetzt, erledigt):
+    """Wählt zu Klappenmeldungen ohne Kamera-Durchgang die Bilder aus dem Ringpuffer.
+
+    puffer: Liste (zeit, jpeg) mit lokaler Zeit, älteste zuerst. Auch namenlose Meldungen zählen,
+    denn gerade dann wurde der Chip nicht gelesen. Gibt Liste (meldung, bilder) zurück; erledigte
+    Meldungen (auch solche ohne passende Bilder) werden in „erledigt“ (Menge der Zeiten) eingetragen.
+    """
+    if not puffer:
+        return []
+    fenster = []
+    for d in durchgaenge:
+        beginn, ende = _ende(d)
+        fenster.append((beginn - dt.timedelta(seconds=VOR_BEGINN_S), ende + dt.timedelta(seconds=NACH_ENDE_S)))
+    ergebnis = []
+    for m in meldungen:
+        if m["zeit"] in erledigt:
+            continue
+        t = dt.datetime.fromisoformat(m["zeit"])
+        if (jetzt - t).total_seconds() < SICHERN_NACH_S:
+            continue  # Bilder nach der Meldung fehlen noch, beim nächsten Abgleich
+        if any(von <= t <= bis for von, bis in fenster):
+            erledigt.add(m["zeit"])
+            continue
+        von, bis = t - dt.timedelta(seconds=SICHERN_VOR_S), t + dt.timedelta(seconds=SICHERN_NACH_S)
+        if von < puffer[0][0]:
+            erledigt.add(m["zeit"])  # schon aus dem Puffer gefallen
+            continue
+        bilder = [(z, roh) for z, roh in puffer if von <= z <= bis]
+        schritt = max(1, -(-len(bilder) // SICHERN_MAX_BILDER))
+        erledigt.add(m["zeit"])
+        if bilder:
+            ergebnis.append((m, bilder[::schritt]))
+    return ergebnis

@@ -4,6 +4,7 @@ Ablauf: Standbild der Kamera holen -> nur bei Bewegung analysieren -> Ergebnis a
 an Home Assistant melden, Ereignisbilder speichern. Es wird nichts gesteuert.
 """
 
+import collections
 import datetime as dt
 import io
 import json
@@ -95,6 +96,12 @@ WASCHBAER_CHIP_NACH_S = 45
 # Einzelne Ausreißer-Bilder zählen nicht als Waschbär.
 WASCHBAER_MIN_BILDER = 3
 KATZEN_STATUS = ("Katze ohne Beute", "Katze mit Beute")
+# Ein Durchgang wird auch gespeichert, wenn nur „Waschbär“ erkannt wurde: Nachts im Infrarotbild
+# hält das Modell eigene Katzen oft für Waschbären, solche Durchgänge fehlten sonst ganz.
+TIER_STATUS = KATZEN_STATUS + ("Waschbär",)
+# Ringpuffer der letzten Kamerabilder (Sekunden). Muss länger sein als der Abgleich mit der Klappe
+# plus die Zeit vor der Meldung, damit zu jeder Klappenmeldung noch Bilder da sind.
+PUFFER_S = 150
 
 
 def optionen_roh():
@@ -177,6 +184,9 @@ class Zustand:
         self.dg_ref = None
         self.dg_start = None
         self.dg_katzenbilder = 0
+        self.dg_tierbilder = 0
+        self.puffer = collections.deque()
+        self.klappe_gesichert = set()
         self.dg_beutebilder = 0
         self.dg_bilder = []
         self.verpasst = []
@@ -526,14 +536,17 @@ def durchgang_abschliessen(cfg):
     """Wertet die gesammelten Bilder eines Durchgangs aus und meldet Richtung und Eckdaten."""
     punkte, start = Z.dg_punkte, Z.dg_start
     katzenbilder, beutebilder, bilder = Z.dg_katzenbilder, Z.dg_beutebilder, Z.dg_bilder
+    tierbilder = Z.dg_tierbilder
     Z.dg_punkte, Z.dg_ref, Z.dg_start, Z.dg_katzenbilder, Z.dg_beutebilder, Z.dg_bilder = [], None, None, 0, 0, []
+    Z.dg_tierbilder = 0
     erg = durchgang.auswerten(punkte, cfg["klappe_seite"])
-    if erg is None or katzenbilder == 0:
+    if erg is None or tierbilder == 0:
         return
     ende = dt.datetime.now()
     erg.update({"zeit": start.isoformat(timespec="seconds"),
                 "dauer_s": round(max(0.0, (ende - start).total_seconds() - DURCHGANG_ENDE_S), 1),
-                "katzenbilder": katzenbilder, "beutebilder": beutebilder})
+                "katzenbilder": katzenbilder, "beutebilder": beutebilder,
+                "waschbaerbilder": tierbilder - katzenbilder})
     # Beute für den ganzen Durchgang bewerten (nur Schattenmodus: wird gemeldet, nichts gesperrt).
     erg.update(durchgang.beute_bewerten(bilder, cfg["katzen_schwelle"]) or {})
     erg["beute_verdacht"] = bool(erg.get("beute_wert") is not None and erg["beute_wert"] >= cfg["beute_schwelle"])
@@ -559,6 +572,45 @@ def durchgaenge_speichern():
         print("Durchgänge nicht gespeichert:", exc, flush=True)
 
 
+def puffer_anhaengen(roh):
+    jetzt = dt.datetime.now()
+    grenze = jetzt - dt.timedelta(seconds=PUFFER_S)
+    with Z.lock:
+        Z.puffer.append((jetzt, roh))
+        while Z.puffer and Z.puffer[0][0] < grenze:
+            Z.puffer.popleft()
+
+
+def klappe_bilder_sichern(meldungen, cfg):
+    """Sichert Bilder rund um Klappenmeldungen, zu denen die Kamera keinen Durchgang aufgezeichnet hat.
+
+    Die Bewegungserkennung verpasst manchmal eine Katze (z. B. sehr schneller Durchgang). Die Bilder
+    kommen dann aus dem Ringpuffer und liegen im Ordner „klappe/<Tag>“.
+    """
+    if not cfg["bilder_speichern"]:
+        return
+    jetzt = dt.datetime.now()
+    grenze = (jetzt - dt.timedelta(seconds=PUFFER_S + 60)).isoformat(timespec="seconds")
+    with Z.lock:
+        puffer = list(Z.puffer)
+        dgs = [d for d in Z.durchgaenge if d["zeit"] >= grenze]
+        Z.klappe_gesichert = {z for z in Z.klappe_gesichert if z >= grenze}
+        erledigt = set(Z.klappe_gesichert)
+    frisch = [m for m in meldungen if m["zeit"] >= grenze]
+    auswahl = klappe.zu_sichern(puffer, frisch, dgs, jetzt, erledigt)
+    with Z.lock:
+        Z.klappe_gesichert |= erledigt
+    for m, bilder in auswahl:
+        ordner = MEDIEN / "klappe" / m["zeit"][:10]
+        ordner.mkdir(parents=True, exist_ok=True)
+        wer = (m["katze"] or "unbekannt").replace(" ", "_")
+        for zeit, roh in bilder:
+            name = zeit.strftime("%H%M%S_%f")[:-3] + f"_Klappe_{wer}"
+            (ordner / f"{name}.jpg").write_bytes(roh)
+            (ordner / f"{name}.json").write_text(json.dumps({"zeit": zeit.isoformat(), "status": "Klappe", "klappe": m}))
+        print(f"Klappenmeldung ohne Kamera-Durchgang ({m['text'] or m['aktion']}): {len(bilder)} Bilder gesichert", flush=True)
+
+
 def klappe_abgleichen():
     """Holt die Meldungen der Klappe und hängt sie an die Durchgänge (Katze und Richtung laut Chip)."""
     cfg = einstellungen()
@@ -578,6 +630,7 @@ def klappe_abgleichen():
         letzte = [m for m in meldungen if m["zeit"] >= grenze]
         Z.verpasst = klappe.verpasst([d for d in Z.durchgaenge if d["zeit"] >= grenze[:19]], letzte)
         Z.klappe_24h = len([m for m in letzte if m["katze"]])
+    klappe_bilder_sichern(meldungen, cfg)
     if geaendert:
         durchgaenge_speichern()
         durchgang_sensor_senden()
@@ -926,6 +979,7 @@ def schleife():
                 time.sleep(0.5)
                 continue
             letzte_zeit = letzte_zeit_neu
+            puffer_anhaengen(roh)
             bild = Image.open(io.BytesIO(roh))
             bild.load()
             H.ausschnitt_pruefen(cfg["ausschnitt"])
@@ -985,6 +1039,7 @@ def schleife():
                 status = status_aus(ergebnis, cfg, flaeche)
                 if Z.dg_punkte:
                     Z.dg_katzenbilder += status in KATZEN_STATUS
+                    Z.dg_tierbilder += status in TIER_STATUS
                     Z.dg_beutebilder += status == "Katze mit Beute"
                 bildpfad = None
                 jetzt = time.monotonic()
