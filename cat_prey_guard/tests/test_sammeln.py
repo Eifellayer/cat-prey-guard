@@ -202,3 +202,39 @@ def test_zu_sichern_zu_alt_fuer_puffer():
     jetzt = dt.datetime.fromisoformat("2026-01-01T03:01:00")
     assert klappe.zu_sichern(puffer, [_m("2026-01-01T02:55:00", "Mieze")], [], jetzt, erledigt) == []
     assert "2026-01-01T02:55:00" in erledigt
+
+
+def test_galerie_bekommt_auch_waschbaer_bilder(tmp_path, monkeypatch):
+    """Bilder mit Status „Waschbär“ (oft eigene Katzen im Infrarotbild) landen auch in „aktuell“."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    try:
+        import main
+    except ImportError:
+        pytest.skip("Modellbibliotheken fehlen")
+    monkeypatch.setattr(main, "MEDIEN", tmp_path)
+    monkeypatch.setattr(main, "AKTUELL", tmp_path / "aktuell")
+    cfg = {"bilder_speichern": True, "max_bilder": 1000}
+    main.speichern(b"a", {}, "Waschbär", cfg)
+    main.speichern(b"b", {}, "Katze ohne Beute", cfg)
+    main.speichern(b"c", {}, "Bewegung", cfg, unterordner="bewegung/2026-01-01")
+    namen = sorted(p.stem.split("_", 2)[-1] for p in (tmp_path / "aktuell").rglob("*.jpg"))
+    assert namen == ["Katze_ohne_Beute", "Waschbaer"]
+
+
+def test_galerie_wird_beim_start_nachgetragen(tmp_path, monkeypatch):
+    try:
+        import main
+    except ImportError:
+        pytest.skip("Modellbibliotheken fehlen")
+    monkeypatch.setattr(main, "MEDIEN", tmp_path)
+    monkeypatch.setattr(main, "AKTUELL", tmp_path / "aktuell")
+    tag = tmp_path / "2026-01-02"
+    tag.mkdir()
+    for name in ("080000_000_Waschbaer", "080001_000_Katze_ohne_Beute", "080002_000_Bewegung"):
+        (tag / f"{name}.jpg").write_bytes(b"x")
+    (tmp_path / "aktuell" / "2026-01-02").mkdir(parents=True)
+    (tmp_path / "aktuell" / "2026-01-02" / "080001_000_Katze_ohne_Beute.jpg").write_bytes(b"x")
+    main.aktuell_auffuellen()
+    namen = sorted(p.name for p in (tmp_path / "aktuell").rglob("*.jpg"))
+    assert namen == ["080000_000_Waschbaer.jpg", "080001_000_Katze_ohne_Beute.jpg"]

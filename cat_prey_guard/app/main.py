@@ -443,7 +443,7 @@ def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
     name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_").replace("ä", "ae")
     (ordner / f"{name}.jpg").write_bytes(bild_bytes)
     (ordner / f"{name}.json").write_text(json.dumps({"zeit": jetzt.isoformat(), "status": status, **ergebnis}))
-    if unterordner is None and status.startswith("Katze"):
+    if unterordner is None and status in TIER_STATUS:
         aktuell_ablegen(bild_bytes, jetzt, name)
     ZAEHLER["gespeichert"] += 1
     if ZAEHLER["gespeichert"] % 200 == 1:  # nicht bei jedem Bild das ganze Archiv durchzählen
@@ -475,31 +475,53 @@ def aktuell_ablegen(bild_bytes, jetzt, name):
         ziel.mkdir(parents=True, exist_ok=True)
         (ziel / f"{name}.jpg").write_bytes(bild_bytes)
         if ZAEHLER["gespeichert"] % 20 == 0:
-            alte = sorted(AKTUELL.rglob("*.jpg"), key=lambda p: p.stat().st_mtime)
-            for alt in alte[: max(0, len(alte) - AKTUELL_MAX)]:
-                alt.unlink(missing_ok=True)
-            for leer in AKTUELL.iterdir():
-                if leer.is_dir() and not any(leer.iterdir()):
-                    leer.rmdir()
+            aktuell_kuerzen()
     except OSError as exc:
         print("Bild für „aktuell“ nicht abgelegt:", exc, flush=True)
 
 
+def aktuell_kuerzen():
+    """Behält in „aktuell“ nur die neuesten Bilder und entfernt leere Tagesordner."""
+    alte = sorted(AKTUELL.rglob("*.jpg"), key=lambda p: p.stat().st_mtime)
+    for alt in alte[: max(0, len(alte) - AKTUELL_MAX)]:
+        alt.unlink(missing_ok=True)
+    for leer in AKTUELL.iterdir():
+        if leer.is_dir() and not any(leer.iterdir()):
+            leer.rmdir()
+
+
+def ist_tierbild(pfad):
+    """True für Archivbilder mit Katze oder „Waschbär“ (Dateiname endet auf den Status)."""
+    status = pfad.stem.split("_", 2)[-1]
+    return status.startswith("Katze") or status.startswith("Waschbaer")
+
+
 def aktuell_auffuellen():
-    """Füllt „aktuell“ beim Start mit den neuesten vorhandenen Katzenbildern, falls der Ordner leer ist."""
-    if AKTUELL.exists() and any(AKTUELL.rglob("*.jpg")):
-        return
-    bilder = sorted((p for p in eigene_bilder() if p.stem.split("_", 2)[-1].startswith("Katze")
-                     and p.parent.parent.resolve() == MEDIEN.resolve()),
+    """Ergänzt „aktuell“ beim Start um die neuesten Tierbilder, die dort noch fehlen.
+
+    Bis 0.7.5 kamen Bilder mit dem Status „Waschbär“ nicht nach „aktuell“. Nachts im Infrarotbild
+    und seit der Waschbär-Klasse auch tagsüber oft sind das aber die eigenen Katzen, deshalb blieb
+    die Galerie fast leer. Fehlende Bilder werden hier nachgetragen.
+    """
+    wurzel = MEDIEN.resolve()
+    bilder = sorted((p for p in eigene_bilder() if ist_tierbild(p) and p.parent.parent.resolve() == wurzel),
                     key=lambda p: p.stat().st_mtime, reverse=True)[:AKTUELL_MAX]
+    neu = 0
     for p in bilder:
         ziel = AKTUELL / p.parent.name
+        if (ziel / p.name).exists():
+            continue
         ziel.mkdir(parents=True, exist_ok=True)
         try:
             (ziel / p.name).write_bytes(p.read_bytes())
+            st = p.stat()
+            os.utime(ziel / p.name, (st.st_atime, st.st_mtime))  # Alter erhalten, sonst kürzt „aktuell“ falsch
+            neu += 1
         except OSError:
             pass
-    print(f"„aktuell“ mit {len(bilder)} Bildern gefüllt", flush=True)
+    if neu:
+        aktuell_kuerzen()
+    print(f"„aktuell“ um {neu} Bilder ergänzt", flush=True)
 
 
 def aufraeumen(maximal):

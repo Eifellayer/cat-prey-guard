@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.6
+
+- Bildergalerie („aktuell“) wieder vollständig: Bilder mit dem Status „Waschbär“ werden jetzt ebenfalls dorthin kopiert. Seit 0.7.3 erkennt das Modell die eigenen Katzen oft als Waschbär, vor allem nachts im Infrarotbild. Diese Bilder lagen zwar im Tagesarchiv, fehlten aber in der Galerie, die deshalb kaum noch neue Bilder zeigte.
+- Beim Start werden fehlende Bilder der letzten Tage in „aktuell“ nachgetragen.
+- Weiterhin Schattenmodus: An der Klappe wird nichts gesteuert.
+
 ## 0.7.5
 
 - Durchgänge, auf denen nur „Waschbär“ erkannt wurde, werden jetzt auch gespeichert und erscheinen unter „Durchgänge prüfen“. Nachts im Infrarotbild hält das Modell eigene Katzen oft für Waschbären; solche Durchgänge fehlten bisher in der Liste, obwohl die Bilder im Archiv lagen.
