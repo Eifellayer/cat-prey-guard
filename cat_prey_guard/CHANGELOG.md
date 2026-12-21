@@ -3,7 +3,7 @@
 ## 0.7.7
 
 - Weniger Fehlalarme „Waschbär“: Die App lernt die eigenen Katzen aus Durchgängen, zu denen die Klappe per Chip eine angelernte Katze meldet. Bilder, die diesen Aufnahmen sehr ähneln, gelten als Katze statt als Waschbär. Beim ersten Start werden ältere Durchgänge mit Chipmeldung nachgelernt.
-- Neue Einstellung `eigene_katzen_schwelle` (Standard 0,9) und Auswertung unter `/api/eigene_katzen`. Im Status stehen die Zahl der gelernten Bilder und der umgestuften Bilder.
+- Neue Einstellung `eigene_katzen_schwelle` (Standard 0,97) und Auswertung unter `/api/eigene_katzen`. Im Status stehen die Zahl der gelernten Bilder und der umgestuften Bilder.
 - Weiterhin Schattenmodus: An der Klappe wird nichts gesteuert.
 
 ## 0.7.6

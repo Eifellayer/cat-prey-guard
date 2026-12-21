@@ -242,7 +242,7 @@ def test_galerie_wird_beim_start_nachgetragen(tmp_path, monkeypatch):
 
 def _cfg_status():
     return {"hintergrund_schwelle": 0.93, "waschbaer_schwelle": 0.6, "katzen_schwelle": 0.5,
-            "beute_schwelle": 0.6, "eigene_katzen_schwelle": 0.9}
+            "beute_schwelle": 0.6, "eigene_katzen_schwelle": 0.97}
 
 
 def test_waschbaer_wird_bei_aehnlichkeit_zu_eigenen_katzen_umgestuft():
@@ -250,7 +250,7 @@ def test_waschbaer_wird_bei_aehnlichkeit_zu_eigenen_katzen_umgestuft():
         import main
     except ImportError:
         pytest.skip("Modellbibliotheken fehlen")
-    erg = {"katze": 0.3, "beute": 0.2, "waschbaer": 0.8, "eigene_katze": 0.95}
+    erg = {"katze": 0.3, "beute": 0.2, "waschbaer": 0.8, "eigene_katze": 0.98}
     assert main.status_aus(erg, _cfg_status()) == "Katze ohne Beute"
     assert erg["waschbaer_umgestuft"] is True
     assert main.status_aus({"katze": 0.3, "beute": 0.2, "waschbaer": 0.8, "eigene_katze": 0.8}, _cfg_status()) == "Waschbär"

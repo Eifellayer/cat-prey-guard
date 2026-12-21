@@ -49,7 +49,7 @@ STANDARD = {
     "kamera_entitaet": "",
     "ausschnitt": "",
     "hintergrund_schwelle": 0.93,
-    "eigene_katzen_schwelle": 0.9,
+    "eigene_katzen_schwelle": 0.97,
     "intervall_sekunden": 2.0,
     "bewegungsschwelle": 1.5,
     "katzen_schwelle": 0.65,
