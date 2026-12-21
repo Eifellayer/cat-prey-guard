@@ -49,6 +49,7 @@ STANDARD = {
     "kamera_entitaet": "",
     "ausschnitt": "",
     "hintergrund_schwelle": 0.93,
+    "eigene_katzen_schwelle": 0.9,
     "intervall_sekunden": 2.0,
     "bewegungsschwelle": 1.5,
     "katzen_schwelle": 0.65,
@@ -67,6 +68,11 @@ STANDARD = {
 HERZSCHLAG_S = 60
 HINTERGRUND = Path(f"/data/hintergrund{ZUSATZ}.npy")
 HINTERGRUND_MAX = 30
+# Bildmerkmale aus Durchgängen, bei denen die Klappe eine eigene Katze per Chip erkannt hat.
+BEKANNTE = Path(f"/data/eigene_katzen{ZUSATZ}.npy")
+BEKANNTE_MAX = 400
+# Durchgänge, deren Bilder beim ersten Start nachträglich gelernt werden.
+BEKANNTE_NACHLERNEN = 60
 # Im Sammelmodus Bilder weglassen, die praktisch dem leeren Bild entsprechen.
 SAMMELN_MAX_AEHNLICHKEIT = 0.98
 # Automatisch lernen: Bild so lange ruhig, und höchstens so oft.
@@ -153,7 +159,12 @@ def status_aus(ergebnis, cfg, flaeche=None):
     if a is not None and a >= cfg["hintergrund_schwelle"] and not belegt:
         return "keine Katze"
     if ergebnis.get("waschbaer", 0) >= cfg["waschbaer_schwelle"]:
-        return "Waschbär"
+        # Sieht das Bild Aufnahmen der eigenen Katzen (per Chip bestätigt) sehr ähnlich, ist es kein
+        # Waschbär: Das allgemeine Modell hält die eigenen Katzen oft dafür, vor allem im Infrarotbild.
+        if (ergebnis.get("eigene_katze") or 0) < cfg["eigene_katzen_schwelle"]:
+            return "Waschbär"
+        ergebnis["waschbaer_umgestuft"] = True
+        return "Katze mit Beute" if ergebnis["beute"] >= cfg["beute_schwelle"] else "Katze ohne Beute"
     if ergebnis["katze"] < cfg["katzen_schwelle"]:
         return "keine Katze"
     if ergebnis["beute"] >= cfg["beute_schwelle"]:
@@ -185,6 +196,8 @@ class Zustand:
         self.dg_start = None
         self.dg_katzenbilder = 0
         self.dg_tierbilder = 0
+        self.dg_merkmale = []
+        self.merkmale_offen = {}
         self.puffer = collections.deque()
         self.klappe_gesichert = set()
         self.dg_beutebilder = 0
@@ -219,6 +232,8 @@ class Zustand:
                 "eingerichtet": eingerichtet(),
                 "kamera2_eingerichtet": bool(optionen_roh().get("rtsp_url_2")),
                 "waschbaer_verworfen": list(self.wb_verworfen),
+                "eigene_katzen_bilder": len(B),
+                "waschbaer_umgestuft": B.umgestuft,
             }
 
 
@@ -376,6 +391,81 @@ class Hintergrund:
 
 
 H = Hintergrund()
+
+
+class BekannteKatzen:
+    """Merkmale von Bildern der eigenen Katzen, gelernt aus Durchgängen mit Chipmeldung der Klappe.
+
+    Je Merkmal wird der Durchgang (Startzeit) gemerkt, damit sich die Trennschärfe ohne
+    Selbstvergleich auswerten lässt (Bilder eines Durchgangs sind sich fast gleich).
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.merkmale = np.zeros((0, 512), dtype=np.float32)
+        self.gruppen = []
+        self.umgestuft = 0
+        try:
+            self.merkmale = np.load(BEKANNTE).astype(np.float32)
+            self.gruppen = json.loads(BEKANNTE.with_suffix(".json").read_text())["gruppen"]
+        except (OSError, ValueError, KeyError):
+            self.merkmale, self.gruppen = np.zeros((0, 512), dtype=np.float32), []
+        if len(self.gruppen) != len(self.merkmale):
+            self.merkmale, self.gruppen = np.zeros((0, 512), dtype=np.float32), []
+
+    def __len__(self):
+        return len(self.gruppen)
+
+    def hinzufuegen(self, merkmale, gruppe):
+        if not merkmale:
+            return
+        with self.lock:
+            neu = np.stack(merkmale).astype(np.float32)
+            if self.merkmale.shape[1:] != neu.shape[1:]:
+                self.merkmale, self.gruppen = np.zeros((0,) + neu.shape[1:], dtype=np.float32), []
+            self.merkmale = np.concatenate([self.merkmale, neu])[-BEKANNTE_MAX:]
+            self.gruppen = (self.gruppen + [gruppe] * len(neu))[-BEKANNTE_MAX:]
+            try:
+                np.save(BEKANNTE, self.merkmale)
+                BEKANNTE.with_suffix(".json").write_text(json.dumps({"gruppen": self.gruppen}))
+            except OSError as exc:
+                print("Bilder der eigenen Katzen nicht gespeichert:", exc, flush=True)
+
+    def aehnlichkeit(self, merkmal):
+        """Größte Ähnlichkeit zu einem Bild der eigenen Katzen, None ohne gelernte Bilder."""
+        with self.lock:
+            if not len(self.merkmale) or self.merkmale.shape[1] != len(merkmal):
+                return None
+            return float(np.max(self.merkmale @ merkmal))
+
+    def auswertung(self, hintergrund, schwelle):
+        """Trennschärfe: Ähnlichkeit jedes Katzenbilds zu den Bildern anderer Durchgänge
+        im Vergleich zur Ähnlichkeit leerer Bilder."""
+        with self.lock:
+            m, g = self.merkmale.copy(), list(self.gruppen)
+        if len(m) < 2:
+            return {"bilder": len(m)}
+        g = np.array(g)
+        sim = m @ m.T
+        sim[g[:, None] == g[None, :]] = -1.0
+        katzen = sim.max(axis=1)
+        katzen = katzen[katzen > -1.0]
+        leer = (np.stack(hintergrund) @ m.T).max(axis=1) if hintergrund else np.array([])
+
+        def verteilung(x):
+            if not len(x):
+                return None
+            q = np.percentile(x, [5, 25, 50, 75, 95])
+            return {"anzahl": int(len(x)), "min": round(float(x.min()), 4), "p5": round(float(q[0]), 4),
+                    "p25": round(float(q[1]), 4), "median": round(float(q[2]), 4), "p75": round(float(q[3]), 4),
+                    "p95": round(float(q[4]), 4), "max": round(float(x.max()), 4),
+                    "ab_schwelle": round(float(np.mean(x >= schwelle)), 3)}
+
+        return {"bilder": len(m), "durchgaenge": len(set(g.tolist())), "schwelle": schwelle,
+                "katzen_gegen_andere_durchgaenge": verteilung(katzen), "leere_bilder": verteilung(leer)}
+
+
+B = BekannteKatzen()
 
 
 def ausschnitt(bild, text):
@@ -558,13 +648,18 @@ def durchgang_abschliessen(cfg):
     """Wertet die gesammelten Bilder eines Durchgangs aus und meldet Richtung und Eckdaten."""
     punkte, start = Z.dg_punkte, Z.dg_start
     katzenbilder, beutebilder, bilder = Z.dg_katzenbilder, Z.dg_beutebilder, Z.dg_bilder
-    tierbilder = Z.dg_tierbilder
+    tierbilder, merkmale = Z.dg_tierbilder, Z.dg_merkmale
     Z.dg_punkte, Z.dg_ref, Z.dg_start, Z.dg_katzenbilder, Z.dg_beutebilder, Z.dg_bilder = [], None, None, 0, 0, []
-    Z.dg_tierbilder = 0
+    Z.dg_tierbilder, Z.dg_merkmale = 0, []
     erg = durchgang.auswerten(punkte, cfg["klappe_seite"])
     if erg is None or tierbilder == 0:
         return
     ende = dt.datetime.now()
+    # Merkmale bis zur Chipmeldung aufheben; bestätigt die Klappe eine eigene Katze, werden sie gelernt.
+    with Z.lock:
+        Z.merkmale_offen[start.isoformat(timespec="seconds")] = merkmale
+        for alt in sorted(Z.merkmale_offen)[:-20]:
+            del Z.merkmale_offen[alt]
     erg.update({"zeit": start.isoformat(timespec="seconds"),
                 "dauer_s": round(max(0.0, (ende - start).total_seconds() - DURCHGANG_ENDE_S), 1),
                 "katzenbilder": katzenbilder, "beutebilder": beutebilder,
@@ -633,6 +728,32 @@ def klappe_bilder_sichern(meldungen, cfg):
         print(f"Klappenmeldung ohne Kamera-Durchgang ({m['text'] or m['aktion']}): {len(bilder)} Bilder gesichert", flush=True)
 
 
+def bekannte_nachlernen():
+    """Lernt beim ersten Start die Bilder älterer Durchgänge mit Chipmeldung einer eigenen Katze."""
+    if len(B):
+        return
+    cfg = einstellungen()
+    with Z.lock:
+        liste = [d for d in reversed(Z.durchgaenge) if (d.get("klappe") or {}).get("katze") and d.get("bildliste")]
+    anzahl = 0
+    for d in liste[:BEKANNTE_NACHLERNEN]:
+        merkmale = []
+        for b in d["bildliste"]:
+            pfad = MEDIEN / b["bild"]
+            if not ist_tierbild(pfad) or not pfad.is_file():
+                continue
+            try:
+                bild = Image.open(pfad)
+                bild.load()
+                merkmale.append(D.merkmal(ausschnitt(bild, cfg["ausschnitt"])))
+            except Exception as exc:  # noqa: BLE001
+                print("Bild nicht gelernt:", pfad.name, exc, flush=True)
+            time.sleep(0.2)  # Live-Erkennung hat Vorrang
+        B.hinzufuegen(merkmale, d["zeit"])
+        anzahl += len(merkmale)
+    print(f"Eigene Katzen: {anzahl} Bilder aus {min(len(liste), BEKANNTE_NACHLERNEN)} Durchgängen gelernt", flush=True)
+
+
 def klappe_abgleichen():
     """Holt die Meldungen der Klappe und hängt sie an die Durchgänge (Katze und Richtung laut Chip)."""
     cfg = einstellungen()
@@ -652,6 +773,10 @@ def klappe_abgleichen():
         letzte = [m for m in meldungen if m["zeit"] >= grenze]
         Z.verpasst = klappe.verpasst([d for d in Z.durchgaenge if d["zeit"] >= grenze[:19]], letzte)
         Z.klappe_24h = len([m for m in letzte if m["katze"]])
+        bestaetigt = [(d["zeit"], Z.merkmale_offen.pop(d["zeit"])) for d in Z.durchgaenge
+                      if d["zeit"] in Z.merkmale_offen and (d.get("klappe") or {}).get("katze")]
+    for zeit, merkmale in bestaetigt:
+        B.hinzufuegen(merkmale, zeit)
     klappe_bilder_sichern(meldungen, cfg)
     if geaendert:
         durchgaenge_speichern()
@@ -1058,8 +1183,15 @@ def schleife():
                 ergebnis["bewegung"] = round(diff, 2)
                 if flaeche is not None:
                     ergebnis["flaeche"] = round(flaeche, 1)
+                eigene = B.aehnlichkeit(merkmal)
+                if eigene is not None:
+                    ergebnis["eigene_katze"] = round(eigene, 4)
                 status = status_aus(ergebnis, cfg, flaeche)
+                if ergebnis.get("waschbaer_umgestuft"):
+                    B.umgestuft += 1
                 if Z.dg_punkte:
+                    if status in TIER_STATUS:
+                        Z.dg_merkmale.append(merkmal)
                     Z.dg_katzenbilder += status in KATZEN_STATUS
                     Z.dg_tierbilder += status in TIER_STATUS
                     Z.dg_beutebilder += status == "Katze mit Beute"
@@ -1156,6 +1288,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._senden(200, SEITE, "text/html; charset=utf-8")
         if pfad == "/api/zustand":
             return self._senden(200, Z.als_dict())
+        if pfad == "/api/eigene_katzen":
+            return self._senden(200, B.auswertung(H.kopie(), einstellungen()["eigene_katzen_schwelle"]))
         if pfad == "/api/durchgaenge":
             from urllib.parse import parse_qs, urlparse
             q = parse_qs(urlparse(self.path).query)
@@ -1312,7 +1446,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._senden(400, {"fehler": "ungültig"})
             erlaubt = {"kamera_entitaet", "bewegungsschwelle", "katzen_schwelle", "beute_schwelle", "intervall_sekunden",
-                       "ausschnitt", "hintergrund_schwelle", "waschbaer_schwelle"}
+                       "ausschnitt", "hintergrund_schwelle", "waschbaer_schwelle", "eigene_katzen_schwelle"}
             eigene_speichern(**{k: v for k, v in werte.items() if k in erlaubt})
             return self._senden(200, oeffentlich(einstellungen()))
         return self._senden(404, {"fehler": "unbekannt"})
@@ -1382,6 +1516,7 @@ def main():
     print(f"Modell geladen. Testlauf: {dauer} ms je Bild, Arbeitsspeicher (MB): {speicher_info()}")
     with Z.lock:
         Z.status = "bereit"
+    threading.Thread(target=bekannte_nachlernen, daemon=True).start()
     schleife()
 
 

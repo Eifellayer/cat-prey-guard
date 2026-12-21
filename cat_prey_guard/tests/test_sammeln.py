@@ -238,3 +238,43 @@ def test_galerie_wird_beim_start_nachgetragen(tmp_path, monkeypatch):
     main.aktuell_auffuellen()
     namen = sorted(p.name for p in (tmp_path / "aktuell").rglob("*.jpg"))
     assert namen == ["080000_000_Waschbaer.jpg", "080001_000_Katze_ohne_Beute.jpg"]
+
+
+def _cfg_status():
+    return {"hintergrund_schwelle": 0.93, "waschbaer_schwelle": 0.6, "katzen_schwelle": 0.5,
+            "beute_schwelle": 0.6, "eigene_katzen_schwelle": 0.9}
+
+
+def test_waschbaer_wird_bei_aehnlichkeit_zu_eigenen_katzen_umgestuft():
+    try:
+        import main
+    except ImportError:
+        pytest.skip("Modellbibliotheken fehlen")
+    erg = {"katze": 0.3, "beute": 0.2, "waschbaer": 0.8, "eigene_katze": 0.95}
+    assert main.status_aus(erg, _cfg_status()) == "Katze ohne Beute"
+    assert erg["waschbaer_umgestuft"] is True
+    assert main.status_aus({"katze": 0.3, "beute": 0.2, "waschbaer": 0.8, "eigene_katze": 0.8}, _cfg_status()) == "Waschbär"
+    assert main.status_aus({"katze": 0.3, "beute": 0.2, "waschbaer": 0.8}, _cfg_status()) == "Waschbär"
+
+
+def test_bekannte_katzen_lernen_und_auswerten(tmp_path, monkeypatch):
+    try:
+        import main
+    except ImportError:
+        pytest.skip("Modellbibliotheken fehlen")
+    import numpy as np
+    monkeypatch.setattr(main, "BEKANNTE", tmp_path / "eigene.npy")
+    b = main.BekannteKatzen()
+    assert b.aehnlichkeit(np.ones(4, dtype=np.float32) / 2) is None
+    e = np.eye(4, dtype=np.float32)
+    b.hinzufuegen([e[0], e[0]], "d1")
+    b.hinzufuegen([e[0]], "d2")
+    assert len(b) == 3
+    assert b.aehnlichkeit(e[0]) == pytest.approx(1.0)
+    assert b.aehnlichkeit(e[1]) == pytest.approx(0.0)
+    aw = b.auswertung([e[2]], 0.9)
+    assert aw["durchgaenge"] == 2
+    assert aw["katzen_gegen_andere_durchgaenge"]["ab_schwelle"] == 1.0
+    assert aw["leere_bilder"]["max"] == pytest.approx(0.0)
+    # Nach Neustart wieder da
+    assert len(main.BekannteKatzen()) == 3
