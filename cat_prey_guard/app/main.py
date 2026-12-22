@@ -87,6 +87,9 @@ DURCHGAENGE = Path(f"/data/durchgaenge{ZUSATZ}.json")
 DURCHGAENGE_MAX = 2000
 # Markierte Durchgänge (Trainingsbilder). Liegen außerhalb des Archivs, das Aufräumen löscht sie nie.
 TRAINING = Path("/media/cat_prey_guard_training")
+# Bestätigte Fänge für die Bildergalerie: je Fang ein Titelbild und die ganze Bildserie als eigener
+# Ordner. Liegt ebenfalls außerhalb des Archivs und wird nie automatisch gelöscht.
+FAENGE = Path("/media/cat_prey_guard_faenge")
 # Leerbild ohne gemerkten Hintergrund nur lernen, wenn so lange nichts los war.
 RUHE_OHNE_HINTERGRUND_S = 600
 # So oft werden die Meldungen der Klappe mit den Durchgängen abgeglichen.
@@ -861,6 +864,15 @@ def klappe_schleife():
 BEUTE_ARTEN = ("keine", "maus", "vogel", "sonstiges")
 
 
+def training_name(eintrag):
+    """Ordnername eines markierten Durchgangs unter TRAINING/<beute>."""
+    name = eintrag["zeit"].replace(":", "").replace("-", "") + (f"_k{KAMERA}" if KAMERA != "1" else "")
+    katze = (eintrag.get("klappe") or {}).get("katze")
+    if katze:
+        name += "_" + "".join(c for c in katze if c.isalnum())[:20]
+    return name
+
+
 def markieren(zeit, beute):
     """Markiert einen Durchgang von Hand (Beute ja/nein) und sichert seine Bilder als Trainingsbilder.
 
@@ -878,10 +890,7 @@ def markieren(zeit, beute):
         else:
             d.pop("markierung", None)
         eintrag = json.loads(json.dumps(d))
-    name = zeit.replace(":", "").replace("-", "") + (f"_k{KAMERA}" if KAMERA != "1" else "")
-    katze = (eintrag.get("klappe") or {}).get("katze")
-    if katze:
-        name += "_" + "".join(c for c in katze if c.isalnum())[:20]
+    name = training_name(eintrag)
     alte = [p for p in TRAINING.glob(f"*/{name}") if p.is_dir()] if TRAINING.exists() else []
     if beute:
         ziel = TRAINING / beute / name
@@ -901,7 +910,136 @@ def markieren(zeit, beute):
     for p in alte:
         shutil.rmtree(p, ignore_errors=True)
     durchgaenge_speichern()
+    try:
+        fang_aus_markierung(eintrag)
+    except OSError as exc:
+        print("Fang nicht in die Galerie übernommen:", exc, flush=True)
     return eintrag
+
+
+FANG_NAMEN = {"maus": "Maus", "vogel": "Vogel", "sonstiges": "Beute"}
+
+
+def fang_name(zeit, katze, beute):
+    """Ordnername eines Fangs, z. B. 2026-01-31_081500_Mieze_mit_Maus (nach Zeit sortierbar)."""
+    wer = "".join(c for c in (katze or "") if c.isalnum())[:20] or "Katze"
+    return f"{zeit[:10]}_{zeit[11:19].replace(':', '')}_{wer}_mit_{FANG_NAMEN[beute]}"
+
+
+def fang_entfernen(zeit):
+    """Entfernt den Fang dieser Kamera mit genau dieser Zeit aus der Galerie."""
+    entfernt = False
+    for info in list(FAENGE.glob("serien/*/info.json")):
+        try:
+            d = json.loads(info.read_text())
+        except (OSError, ValueError):
+            continue
+        if d.get("zeit") == zeit and d.get("kamera") == KAMERA:
+            shutil.rmtree(info.parent, ignore_errors=True)
+            if d.get("titelbild"):
+                (FAENGE / "titelbilder" / Path(d["titelbild"]).name).unlink(missing_ok=True)
+            entfernt = True
+    return entfernt
+
+
+def fang_ablegen(zeit, katze, beute, bilder, titelbild=None):
+    """Legt einen bestätigten Fang mit seiner Bildserie für die Galerie ab.
+
+    bilder: Pfade in zeitlicher Reihenfolge, Dateinamen beginnen mit HHMMSS_mmm. Datum und Uhrzeit
+    stehen danach vorn im Dateinamen, damit Bildergalerien sie lesen und richtig sortieren können.
+    titelbild: Dateiname aus der Serie, sonst das Bild mit dem höchsten Beute-Wert.
+    """
+    bilder = [p for p in bilder if p.is_file()]
+    if beute not in FANG_NAMEN or not bilder:
+        return None
+    if titelbild and titelbild not in {p.name for p in bilder}:
+        return None
+
+    def beute_wert(p):
+        try:
+            return float(json.loads(p.with_suffix(".json").read_text()).get("beute") or 0)
+        except (OSError, ValueError, TypeError):
+            return 0.0
+
+    titel = next((p for p in bilder if p.name == titelbild), None) or max(bilder, key=beute_wert)
+    fang_entfernen(zeit)
+    name = fang_name(zeit, katze, beute)
+    text = name[18:]
+    serie = FAENGE / "serien" / name
+    serie.mkdir(parents=True, exist_ok=True)
+    (FAENGE / "titelbilder").mkdir(parents=True, exist_ok=True)
+
+    def neuer_name(p):
+        return f"{zeit[:10].replace('-', '')}_{p.stem[:10]}_{text}.jpg"
+
+    for p in bilder:
+        shutil.copy2(p, serie / neuer_name(p))
+    shutil.copy2(titel, FAENGE / "titelbilder" / neuer_name(titel))
+    info = {"name": name, "zeit": zeit, "katze": katze or None, "beute": beute, "kamera": KAMERA,
+            "bilder": len(bilder), "titelbild": neuer_name(titel)}
+    (serie / "info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
+    return info
+
+
+def fang_aus_archiv(von, bis, katze, beute, titelbild=None):
+    """Fang aus älteren Archivbildern nachtragen, auch wenn es dazu keinen gespeicherten Durchgang gibt."""
+    try:
+        a, b = dt.datetime.fromisoformat(von), dt.datetime.fromisoformat(bis)
+    except (TypeError, ValueError):
+        return None
+    if a.date() != b.date() or b < a:
+        return None
+    tag, erste, letzte = a.strftime("%Y-%m-%d"), a.strftime("%H%M%S"), b.strftime("%H%M%S")
+    bilder = [p for ordner in (MEDIEN / tag, MEDIEN / "bewegung" / tag) for p in ordner.glob("*.jpg")
+              if erste <= p.name[:6] <= letzte]
+    return fang_ablegen(a.isoformat(timespec="seconds"), katze, beute, sorted(bilder, key=lambda p: p.name), titelbild)
+
+
+def faenge_liste():
+    """Alle bestätigten Fänge (aller Kameras), neueste zuerst."""
+    liste = []
+    for info in FAENGE.glob("serien/*/info.json"):
+        try:
+            liste.append(json.loads(info.read_text()))
+        except (OSError, ValueError):
+            pass
+    return sorted(liste, key=lambda d: d.get("zeit", ""), reverse=True)
+
+
+def fang_aus_markierung(eintrag):
+    """Übernimmt einen als Beute markierten Durchgang in die Galerie, sonst wird er dort entfernt."""
+    zeit = eintrag["zeit"]
+    beute = (eintrag.get("markierung") or {}).get("beute")
+    if beute not in FANG_NAMEN:
+        fang_entfernen(zeit)
+        return None
+    # Hat das Aufräumen das Archivbild schon gelöscht, gibt es noch die Kopie bei den Trainingsbildern.
+    training = {p.name: p for p in TRAINING.glob(f"{beute}/{training_name(eintrag)}/*.jpg")}
+    bilder, werte = [], {}
+    for b in eintrag.get("bildliste") or []:
+        if not b.get("bild"):
+            continue
+        p = MEDIEN / b["bild"]
+        p = p if p.is_file() else training.get(p.name)
+        if p:
+            bilder.append(p)
+            werte[p.name] = b.get("beute") or 0
+    if not bilder:
+        return None
+    return fang_ablegen(zeit, (eintrag.get("klappe") or {}).get("katze"), beute, bilder, max(werte, key=werte.get))
+
+
+def faenge_auffuellen():
+    """Trägt beim Start markierte Fänge nach, die noch nicht in der Galerie liegen."""
+    vorhanden = {(d.get("zeit"), d.get("kamera")) for d in faenge_liste()}
+    with Z.lock:
+        liste = json.loads(json.dumps([d for d in Z.durchgaenge if d.get("markierung")]))
+    for d in liste:
+        if d["markierung"].get("beute") in FANG_NAMEN and (d["zeit"], KAMERA) not in vorhanden:
+            try:
+                fang_aus_markierung(d)
+            except OSError as exc:
+                print("Fang nicht in die Galerie übernommen:", exc, flush=True)
 
 
 def beute_auswertung():
@@ -1342,6 +1480,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._senden(200, roh, "image/jpeg") if roh else self._senden(404, {"fehler": "nichts gewählt"})
         if pfad == "/api/bestof":
             return self._senden(200, bestof_liste())
+        if pfad == "/api/faenge":
+            return self._senden(200, faenge_liste())
         if pfad.startswith("/bestof/"):
             ziel = (BESTOF / pfad[len("/bestof/"):]).resolve()
             if ziel.parent == BESTOF.resolve() and ziel.suffix == ".jpg" and ziel.exists():
@@ -1437,6 +1577,17 @@ class Handler(BaseHTTPRequestHandler):
             if erg is None:
                 return self._senden(404, {"fehler": "Durchgang oder Angabe unbekannt"})
             return self._senden(200, {k: v for k, v in erg.items() if k != "bildliste"})
+        if pfad in ("/api/fang", "/api/fang_entfernen"):
+            try:
+                w = json.loads(daten or b"{}")
+            except ValueError:
+                return self._senden(400, {"fehler": "ungültig"})
+            if pfad == "/api/fang_entfernen":
+                if not fang_entfernen(str(w.get("zeit", ""))):
+                    return self._senden(404, {"fehler": "Fang nicht gefunden"})
+            elif not fang_aus_archiv(w.get("von"), w.get("bis"), str(w.get("katze") or ""), w.get("beute"), w.get("titelbild")):
+                return self._senden(404, {"fehler": "keine Bilder in diesem Zeitraum oder Angabe unbekannt"})
+            return self._senden(200, faenge_liste())
         if pfad == "/api/hintergrund_loeschen":
             H.leeren()
             return self._senden(200, {"hintergrund_bilder": 0})
@@ -1493,6 +1644,7 @@ def main():
     cfg = einstellungen()
     D = Detector(cfg["rechenkerne"])
     threading.Thread(target=aktuell_auffuellen, daemon=True).start()
+    threading.Thread(target=faenge_auffuellen, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if KAMERA == "1":

@@ -98,6 +98,7 @@ def test_markieren_und_alte_nachtragen(tmp_path, monkeypatch):
             {"zeit": f"2026-01-01T08:00:1{1 + i}", "katze": katze, "beute": beute}))
     monkeypatch.setattr(main, "MEDIEN", medien)
     monkeypatch.setattr(main, "TRAINING", tmp_path / "training")
+    monkeypatch.setattr(main, "FAENGE", tmp_path / "faenge")
     monkeypatch.setattr(main, "DURCHGAENGE", tmp_path / "durchgaenge.json")
     monkeypatch.setattr(main, "einstellungen", lambda: dict(main.STANDARD))
     main.Z.durchgaenge = [{"zeit": "2026-01-01T08:00:10", "dauer_s": 7.4, "richtung": "rein",
@@ -278,3 +279,82 @@ def test_bekannte_katzen_lernen_und_auswerten(tmp_path, monkeypatch):
     assert aw["leere_bilder"]["max"] == pytest.approx(0.0)
     # Nach Neustart wieder da
     assert len(main.BekannteKatzen()) == 3
+
+
+def _faenge_umgebung(tmp_path, monkeypatch):
+    try:
+        import main
+    except ImportError:
+        pytest.skip("Modellbibliotheken fehlen")
+    monkeypatch.setattr(main, "MEDIEN", tmp_path / "medien")
+    monkeypatch.setattr(main, "TRAINING", tmp_path / "training")
+    monkeypatch.setattr(main, "FAENGE", tmp_path / "faenge")
+    monkeypatch.setattr(main, "DURCHGAENGE", tmp_path / "durchgaenge.json")
+    for ordner, name, beute in (("2026-01-01", "080010_100_Katze_ohne_Beute", 0.2),
+                                ("2026-01-01", "080011_100_Katze_mit_Beute", 0.9),
+                                ("bewegung/2026-01-01", "080010_600_Bewegung", 0.1),
+                                ("2026-01-01", "081500_000_Katze_ohne_Beute", 0.95)):
+        d = tmp_path / "medien" / ordner
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{name}.jpg").write_bytes(name.encode())
+        (d / f"{name}.json").write_text(json.dumps({"beute": beute}))
+    return main
+
+
+def _namen(ordner):
+    return sorted(p.name for p in ordner.rglob("*.jpg"))
+
+
+def test_fang_aus_markierung_mit_bildserie(tmp_path, monkeypatch):
+    main = _faenge_umgebung(tmp_path, monkeypatch)
+    zeit = "2026-01-01T08:00:10"
+    main.Z.durchgaenge = [{"zeit": zeit, "klappe": {"katze": "Mieze"}, "bildliste": [
+        {"bild": "2026-01-01/080010_100_Katze_ohne_Beute.jpg", "beute": 0.2},
+        {"bild": "2026-01-01/080011_100_Katze_mit_Beute.jpg", "beute": 0.9}]}]
+    main.markieren(zeit, "maus")
+    faenge = tmp_path / "faenge"
+    assert _namen(faenge / "titelbilder") == ["20260101_080011_100_Mieze_mit_Maus.jpg"]
+    assert _namen(faenge / "serien" / "2026-01-01_080010_Mieze_mit_Maus") == [
+        "20260101_080010_100_Mieze_mit_Maus.jpg", "20260101_080011_100_Mieze_mit_Maus.jpg"]
+
+    # Umentscheiden klappt auch, wenn das Archivbild inzwischen aufgeräumt wurde
+    (tmp_path / "medien" / "2026-01-01" / "080011_100_Katze_mit_Beute.jpg").unlink()
+    main.markieren(zeit, "vogel")
+    assert _namen(faenge / "titelbilder") == ["20260101_080011_100_Mieze_mit_Vogel.jpg"]
+    assert [f["name"] for f in main.faenge_liste()] == ["2026-01-01_080010_Mieze_mit_Vogel"]
+    assert main.faenge_liste()[0]["bilder"] == 2
+
+    main.markieren(zeit, "keine")
+    assert _namen(faenge) == [] and main.faenge_liste() == []
+
+
+def test_fang_aus_archiv_nachtragen(tmp_path, monkeypatch):
+    main = _faenge_umgebung(tmp_path, monkeypatch)
+    info = main.fang_aus_archiv("2026-01-01T08:00:10", "2026-01-01T08:00:20", "Mieze", "maus")
+    assert info["bilder"] == 3  # Bild von 08:15 gehört nicht dazu
+    assert info["titelbild"] == "20260101_080011_100_Mieze_mit_Maus.jpg"
+    info = main.fang_aus_archiv("2026-01-01T08:00:10", "2026-01-01T08:00:20", "Mieze", "maus",
+                                "080010_100_Katze_ohne_Beute.jpg")
+    assert _namen(tmp_path / "faenge" / "titelbilder") == [info["titelbild"]]
+    assert info["titelbild"].startswith("20260101_080010_100")
+    # Ungültige Angaben ändern nichts
+    for von, bis, beute, titel in (("2026-01-01T09:00:00", "2026-01-01T09:01:00", "maus", None),
+                                   ("2026-01-01T08:00:10", "2026-01-01T08:00:20", "keine", None),
+                                   ("2026-01-01T08:00:10", "2026-01-01T08:00:20", "maus", "../x.jpg"),
+                                   ("quatsch", None, "maus", None)):
+        assert main.fang_aus_archiv(von, bis, "Mieze", beute, titel) is None
+    assert len(main.faenge_liste()) == 1
+    assert main.fang_entfernen("2026-01-01T08:00:10")
+    assert not main.fang_entfernen("2026-01-01T08:00:10")
+    assert _namen(tmp_path / "faenge") == []
+
+
+def test_markierte_faenge_werden_beim_start_nachgetragen(tmp_path, monkeypatch):
+    main = _faenge_umgebung(tmp_path, monkeypatch)
+    bild = [{"bild": "2026-01-01/080011_100_Katze_mit_Beute.jpg", "beute": 0.9}]
+    main.Z.durchgaenge = [
+        {"zeit": "2026-01-01T08:00:10", "klappe": None, "bildliste": bild, "markierung": {"beute": "sonstiges"}},
+        {"zeit": "2026-01-01T08:15:00", "bildliste": bild, "markierung": {"beute": "keine"}}]
+    main.faenge_auffuellen()
+    main.faenge_auffuellen()
+    assert [f["name"] for f in main.faenge_liste()] == ["2026-01-01_080010_Katze_mit_Beute"]

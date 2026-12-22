@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Bestätigte Fänge für die Bildergalerie: Ein Durchgang, der als Maus, Vogel oder sonstige Beute markiert wird, landet mit Titelbild und ganzer Bildserie unter `cat_prey_guard_faenge`. Diese Bilder löscht das Aufräumen nie. Wird die Markierung geändert oder entfernt, passt sich der Ordner an. Bereits markierte Fänge werden beim Start nachgetragen.
+- Ältere Fänge lassen sich über `/api/fang` aus dem Archiv nachtragen, auch wenn es dazu keinen gespeicherten Durchgang gibt. `/api/faenge` listet alle Fänge.
+- Weiterhin Schattenmodus: An der Klappe wird nichts gesteuert.
+
 ## 0.7.7
 
 - Weniger Fehlalarme „Waschbär“: Die App lernt die eigenen Katzen aus Durchgängen, zu denen die Klappe per Chip eine angelernte Katze meldet. Bilder, die diesen Aufnahmen sehr ähneln, gelten als Katze statt als Waschbär. Beim ersten Start werden ältere Durchgänge mit Chipmeldung nachgelernt.

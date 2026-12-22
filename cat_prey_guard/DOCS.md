@@ -46,5 +46,11 @@ Ziel ist ein eigener Satz echter Bilder, mit dem die Beuteerkennung später zuve
 3. Markierte Durchgänge landen mit allen Bildern und einer `info.json` unter **Medien → cat_prey_guard_training**, je Beuteart ein Ordner. Diese Bilder löscht das Aufräumen nie.
 4. Die Auswertung darunter zeigt, wie gut der Beute-Wert pro Durchgang die markierten Fälle trennt. Daraus ergibt sich, ob und mit welcher Schwelle eine Sperre später sinnvoll wäre.
 
+### Bestätigte Fänge ansehen (ab 0.8.0)
+
+Mit Maus, Vogel oder sonstiger Beute markierte Durchgänge liegen zusätzlich unter **Medien → cat_prey_guard_faenge**: in `titelbilder` ein Bild je Fang, in `serien` je Fang ein Ordner mit allen Bildern. Datum und Uhrzeit stehen vorn im Dateinamen (`JJJJMMTT_HHMMSS`), damit Galerie-Karten sie lesen können.
+
+Ältere Fänge aus dem Archiv nachtragen: `POST /api/fang` mit `von`, `bis` (z. B. `2026-01-31T08:15:00`), `katze`, `beute` (`maus`, `vogel`, `sonstiges`) und auf Wunsch `titelbild` (Dateiname im Archiv). Entfernen: `POST /api/fang_entfernen` mit `zeit`.
+
 Der **Beute-Wert** eines Durchgangs ist der Mittelwert des oberen Drittels der Einzelwerte aller Bilder, auf denen sicher eine Katze zu sehen ist. Er steht im Sensor „letzter Durchgang“ (`beute_wert`, `beute_verdacht`) und im Ereignis `cat_prey_guard_durchgang`.
 
