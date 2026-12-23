@@ -30,6 +30,7 @@ Bei jedem Statuswechsel wird das Ereignis `cat_prey_guard_erkennung` ausgelöst.
 
 - Ein Standbild wird alle paar Sekunden geholt, gerechnet wird aber nur bei Bewegung im Bild (sonst einmal pro Minute).
 - Bei direktem Kamerastrom bestimmt `bilder_pro_sekunde`, wie viele Bilder je Durchgang entstehen. Standard ist 3, auf schnellen Rechnern sind 10 sinnvoll. Ohne Bewegung prüft die App weiterhin nur etwa drei Bilder pro Sekunde auf Bewegung. Bewegungsschwelle, Richtung und Waschbär-Prüfung hängen nicht von der Bildrate ab.
+- Für schärfere Bilder den großen Strom der Kamera eintragen (bei vielen Kameras `/stream1` statt `/stream2`) und `bildbreite` erhöhen, z. B. auf 1280. Der große Strom wird dauerhaft dekodiert und braucht deshalb mehr Strom. Die Erkennung rechnet weiter mit einer kleinen Fassung.
 - Standardmäßig nutzt die Erkennung einen CPU-Kern mit niedriger Priorität.
 - Schlanke Laufzeit (ONNX Runtime, 8-Bit-Modell): rund 250 MB Arbeitsspeicher statt über 1,5 GB mit PyTorch.
 - Die Testseite zeigt Rechenzeit und Systemlast.

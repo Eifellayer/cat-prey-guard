@@ -122,3 +122,12 @@ def test_grau_springt_in_der_daemmerung_nicht():
         grau = main.ist_grau(bild(u), grau)
         verlauf.append(grau)
     assert verlauf == [False, False, False, False, False, True, True, True, False]
+
+
+def test_grosse_bilder_werden_fuer_die_erkennung_klein_gelesen():
+    puffer = io.BytesIO()
+    Image.new("RGB", (1280, 720), (90, 90, 90)).save(puffer, "JPEG")
+    bild = Image.open(io.BytesIO(puffer.getvalue()))
+    bild.draft("RGB", (640, 360))
+    bild.load()
+    assert bild.size == (640, 360)

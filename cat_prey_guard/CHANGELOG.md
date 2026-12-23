@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- Schärfere Bilder möglich: Mit der neuen Option `bildbreite` (Standard 640) speichert die App größere Bilder, wenn die RTSP-Adresse den großen Strom der Kamera liefert. Die Erkennung rechnet weiter mit einer kleinen Fassung.
+
 ## 0.9.1
 
 - Keine Lücken mehr in der Dämmerung: Bei schwachem Licht sprang die Erkennung zwischen Farb- und Infrarotbild hin und her. Nach jedem Wechsel wird Bewegung acht Sekunden lang ignoriert, dadurch fehlten Bilder. Jetzt zählt nur noch ein deutlicher Wechsel.

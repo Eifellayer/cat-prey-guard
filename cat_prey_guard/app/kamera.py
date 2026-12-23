@@ -4,7 +4,7 @@ Viele günstige Kameras erlauben nur wenige gleichzeitige Verbindungen. Deshalb 
 eine einzige Verbindung offen, statt für jedes Bild neu anzuklopfen.
 
 Leistung: Standardmäßig dekodiert ffmpeg nur Schlüsselbilder (meist alle 1–4 Sekunden)
-und verkleinert sie auf 640 Pixel Breite. Das kostet nur wenige Prozent eines CPU-Kerns.
+und verkleinert sie auf die eingestellte Breite (Standard 640 Pixel). Das kostet nur wenige Prozent eines CPU-Kerns.
 """
 
 import collections
@@ -53,8 +53,8 @@ class RtspQuelle:
         self.fehler = None
         self.verbindungen = 0
 
-    def sicherstellen(self, url, benutzer, passwort, bilder_pro_sekunde):
-        parameter = (url, benutzer, passwort, float(bilder_pro_sekunde or 0))
+    def sicherstellen(self, url, benutzer, passwort, bilder_pro_sekunde, breite=640):
+        parameter = (url, benutzer, passwort, float(bilder_pro_sekunde or 0), int(breite))
         if parameter == self._parameter and self._thread and self._thread.is_alive():
             return
         self.anhalten()
@@ -95,7 +95,7 @@ class RtspQuelle:
                 return
 
     def _lauf(self, parameter, stopp):
-        url, benutzer, passwort, rate = parameter
+        url, benutzer, passwort, rate, breite = parameter
         quelle = url_mit_zugang(url, benutzer, passwort)
         versuch = 0
         while not stopp.is_set():
@@ -105,7 +105,8 @@ class RtspQuelle:
                       "-use_wallclock_as_timestamps", "1", "-fflags", "+genpts+discardcorrupt"]
             if rate <= 0:  # nur Schlüsselbilder: sparsam, aber nur alle paar Sekunden ein Bild
                 befehl += ["-skip_frame", "nokey"]
-            filter_ = "scale='min(640,iw)':-2" if rate <= 0 else f"fps={rate:g},scale='min(640,iw)':-2"
+            groesse = f"scale='min({breite},iw)':-2"
+            filter_ = groesse if rate <= 0 else f"fps={rate:g},{groesse}"
             befehl += ["-i", quelle, "-an", "-sn", "-dn", "-fps_mode", "vfr",
                        "-vf", filter_, "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"]
             self.status = f"verbinde mit {maskiert(url)}"

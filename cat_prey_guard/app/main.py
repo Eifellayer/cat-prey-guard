@@ -46,6 +46,7 @@ STANDARD = {
     "rtsp_benutzer": "admin",
     "rtsp_passwort": "",
     "bilder_pro_sekunde": 3.0,
+    "bildbreite": 640,
     "kamera_entitaet": "",
     "ausschnitt": "",
     "hintergrund_schwelle": 0.93,
@@ -500,7 +501,8 @@ def ausschnitt(bild, text):
 def bild_holen(cfg, letzte_zeit):
     """Liefert (jpeg_bytes, zeitstempel) oder (None, letzte_zeit), wenn es nichts Neues gibt."""
     if cfg["rtsp_url"]:
-        Q.sicherstellen(cfg["rtsp_url"], cfg["rtsp_benutzer"], cfg["rtsp_passwort"], cfg["bilder_pro_sekunde"])
+        Q.sicherstellen(cfg["rtsp_url"], cfg["rtsp_benutzer"], cfg["rtsp_passwort"], cfg["bilder_pro_sekunde"],
+                         cfg["bildbreite"])
         roh, zeit = Q.naechstes()
         return (roh, zeit) if roh is not None else (None, letzte_zeit)
     Q.anhalten()
@@ -1309,6 +1311,9 @@ def schleife():
                 continue
             letzte_pruefung = letzte_zeit
             bild = Image.open(io.BytesIO(roh))
+            # Gespeichert wird in voller Größe, für die Erkennung reicht eine kleine Fassung. Das JPEG
+            # gleich verkleinert zu lesen spart Rechenzeit.
+            bild.draft("RGB", (640, 360))
             bild.load()
             H.ausschnitt_pruefen(cfg["ausschnitt"])
             bild = ausschnitt(bild, cfg["ausschnitt"])

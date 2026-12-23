@@ -1,5 +1,5 @@
 name: Cat Prey Guard
-version: "0.9.1"
+version: "0.10.0"
 slug: cat_prey_guard
 description: "Beuteerkennung an der Katzenklappe, lokal (Schattenmodus)"
 url: https://github.com/Eifellayer/cat-prey-guard
@@ -22,6 +22,7 @@ options:
   rtsp_benutzer: admin
   rtsp_passwort: ""
   bilder_pro_sekunde: 3
+  bildbreite: 640
   kamera_entitaet: ""
   intervall_sekunden: 2
   bewegungsschwelle: 1.5
@@ -44,6 +45,7 @@ schema:
   rtsp_benutzer: str?
   rtsp_passwort: password?
   bilder_pro_sekunde: float(0,15)
+  bildbreite: int(320,2560)?
   nur_schluesselbilder: bool?
   kamera_entitaet: str?
   intervall_sekunden: float(0.5,60)

@@ -11,6 +11,9 @@ configuration:
   bilder_pro_sekunde:
     name: Bilder pro Sekunde
     description: Wie viele Bilder pro Sekunde aus dem Kamerastrom geholt werden (Standard 3, auf schnellen Rechnern 10). Mehr Bilder werden nur bei Bewegung ausgewertet und gespeichert. 0 = nur Schlüsselbilder, sehr sparsam, aber nur alle paar Sekunden ein Bild.
+  bildbreite:
+    name: Bildbreite (Pixel)
+    description: "So breit werden Kamerabilder höchstens gespeichert (Standard 640). Mehr bringt nur etwas, wenn die RTSP-Adresse den großen Kamerastrom liefert. Braucht mehr Speicherplatz und Rechenleistung."
   nur_schluesselbilder:
     name: (veraltet)
     description: Wird nicht mehr verwendet, siehe Bilder pro Sekunde.
