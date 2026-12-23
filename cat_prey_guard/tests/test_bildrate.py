@@ -109,3 +109,16 @@ def test_hohe_bildrate_mehr_bilder_gleiche_richtung(tmp_path, monkeypatch):
     # Alle Bilder der Bewegung plus Bilder der still sitzenden Katze.
     assert viel["katzenbilder"] >= 22
     assert all((tmp_path / "b" / "medien" / b["bild"]).is_file() for b in viel["bildliste"])
+
+
+def test_grau_springt_in_der_daemmerung_nicht():
+    main = pytest.importorskip("main")
+
+    def bild(unterschied):
+        return Image.new("RGB", (64, 48), (100 + unterschied, 100, 100))
+
+    grau, verlauf = None, []
+    for u in (12, 5, 7, 4, 5, 1, 4, 5, 7):
+        grau = main.ist_grau(bild(u), grau)
+        verlauf.append(grau)
+    assert verlauf == [False, False, False, False, False, True, True, True, False]

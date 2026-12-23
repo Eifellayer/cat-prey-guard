@@ -242,7 +242,16 @@ class Zustand:
                 "waschbaer_verworfen": list(self.wb_verworfen),
                 "eigene_katzen_bilder": len(B),
                 "waschbaer_umgestuft": B.umgestuft,
+                "bilder_pro_s_gemessen": bildrate(self.puffer),
             }
+
+
+def bildrate(puffer):
+    """Tatsächlich angekommene Bilder je Sekunde im Ringpuffer, None ohne genug Bilder."""
+    if len(puffer) < 2:
+        return None
+    dauer = (puffer[-1][0] - puffer[0][0]).total_seconds()
+    return round((len(puffer) - 1) / dauer, 1) if dauer > 0 else None
 
 
 ARCHIV = {"dateien": []}
@@ -531,10 +540,18 @@ def bewegung(vorher, jetzt):
     return float(np.mean(d > PUNKT_SCHWELLE) * 100.0)
 
 
-def ist_grau(bild):
+# Farbunterschied zwischen den Kanälen: darunter Infrarotbild, darüber Farbbild. Dazwischen gilt weiter,
+# was vorher war. Sonst springt die Einstufung in der Dämmerung hin und her und jede Umschaltpause
+# verdeckt Bewegungen.
+GRAU_BIS = 3.0
+FARBE_AB = 6.0
+
+
+def ist_grau(bild, vorher=None):
     """True bei Infrarot-/Schwarzweißbild (kaum Farbunterschied zwischen den Kanälen)."""
     x = np.asarray(bild.convert("RGB").resize((32, 24)), dtype=np.int16)
-    return float(np.mean(x.max(axis=2) - x.min(axis=2))) < 6.0
+    farbe = float(np.mean(x.max(axis=2) - x.min(axis=2)))
+    return farbe < (GRAU_BIS if vorher is False else FARBE_AB)
 
 
 def mini(bild):
@@ -1302,7 +1319,7 @@ def schleife():
                 Z.letztes_bild = roh
                 Z.fehler = None
             jetzt0 = time.monotonic()
-            grau = ist_grau(bild)
+            grau = ist_grau(bild, Z.grau)
             if Z.grau is not None and grau != Z.grau:
                 Z.umschalt_bis = jetzt0 + UMSCHALT_PAUSE_S
                 print("Kamera hat zwischen Farbe und Infrarot umgeschaltet, Bewegung wird kurz ignoriert", flush=True)

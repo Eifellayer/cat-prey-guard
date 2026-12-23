@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Keine Lücken mehr in der Dämmerung: Bei schwachem Licht sprang die Erkennung zwischen Farb- und Infrarotbild hin und her. Nach jedem Wechsel wird Bewegung acht Sekunden lang ignoriert, dadurch fehlten Bilder. Jetzt zählt nur noch ein deutlicher Wechsel.
+- `/api/zustand` zeigt unter `bilder_pro_s_gemessen`, wie viele Bilder pro Sekunde wirklich ankommen.
+
 ## 0.9.0
 
 - Deutlich mehr Bilder je Durchgang: Jedes Bild der Kamera wird jetzt ausgewertet und gespeichert. Vorher gingen immer wieder einzelne verloren, weil die App zwischen zwei Abfragen zu lange wartete, und mehr als fünf pro Sekunde wurden nie gespeichert.
