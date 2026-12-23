@@ -121,6 +121,20 @@ def zuordnen(durchgaenge, meldungen, jetzt=None):
     return geaendert
 
 
+def verdacht_beim_rausgehen_loeschen(durchgaenge):
+    """Nimmt den Beuteverdacht zurück, wenn die Katze laut Chip hinausgegangen ist.
+
+    Beute wird hereingebracht, nicht hinaus. Der Beute-Wert bleibt zum Auswerten stehen.
+    Gibt die Anzahl geänderter Durchgänge zurück.
+    """
+    geaendert = 0
+    for d in durchgaenge:
+        if d.get("beute_verdacht") and (d.get("klappe") or {}).get("aktion") == "raus":
+            d["beute_verdacht"] = False
+            geaendert += 1
+    return geaendert
+
+
 def verpasst(durchgaenge, meldungen):
     """Klappenmeldungen mit Katzennamen, zu denen die Kamera keinen Durchgang aufgezeichnet hat."""
     fenster = []

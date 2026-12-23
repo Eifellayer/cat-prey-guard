@@ -60,6 +60,16 @@ def test_zuordnen_fenster():
     assert d[0]["klappe"] is None  # beide Meldungen außerhalb des Fensters
 
 
+def test_kein_beuteverdacht_beim_rausgehen():
+    def dg(aktion, verdacht=True):
+        return {"beute_wert": 0.9, "beute_verdacht": verdacht, "klappe": aktion and {"katze": "Mieze", "aktion": aktion}}
+    liste = [dg("raus"), dg("rein"), dg("reingeschaut"), dg(None), dg("raus", False), {"beute_wert": 0.9, "beute_verdacht": True}]
+    assert klappe.verdacht_beim_rausgehen_loeschen(liste) == 1
+    assert [d["beute_verdacht"] for d in liste] == [False, True, True, True, False, True]
+    assert liste[0]["beute_wert"] == 0.9
+    assert klappe.verdacht_beim_rausgehen_loeschen(liste) == 0
+
+
 def test_verpasst():
     d = [_dg("2026-01-01T08:00:10", 7)]
     m = [_m("2026-01-01T08:00:18", "Mieze"), _m("2026-01-01T18:00:00", "Mieze", "raus"), _m("2026-01-01T18:00:10", None)]

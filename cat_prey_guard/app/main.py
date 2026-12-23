@@ -809,6 +809,7 @@ def klappe_abgleichen():
         return
     with Z.lock:
         geaendert = klappe.zuordnen(Z.durchgaenge, meldungen, jetzt)
+        geaendert += klappe.verdacht_beim_rausgehen_loeschen(Z.durchgaenge)
         # Für die Übersicht: Klappenmeldungen der letzten 24 Stunden ohne Kamerabilder.
         grenze = (jetzt - dt.timedelta(hours=24)).isoformat()
         letzte = [m for m in meldungen if m["zeit"] >= grenze]

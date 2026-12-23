@@ -1,5 +1,9 @@
 # Changelog
 
+## Noch nicht veröffentlicht
+
+- Kein Beuteverdacht mehr, wenn die Katze laut Chip hinausgegangen ist. Bisher kam ein großer Teil der Fehlalarme von dort. Der Beute-Wert bleibt zum Auswerten sichtbar. Bereits gespeicherte Durchgänge werden angepasst.
+
 ## 0.10.0
 
 - Schärfere Bilder möglich: Mit der neuen Option `bildbreite` (Standard 640) speichert die App größere Bilder, wenn die RTSP-Adresse den großen Strom der Kamera liefert. Die Erkennung rechnet weiter mit einer kleinen Fassung.
