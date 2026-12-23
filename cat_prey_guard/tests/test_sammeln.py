@@ -216,6 +216,7 @@ def test_galerie_bekommt_auch_waschbaer_bilder(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "MEDIEN", tmp_path)
     monkeypatch.setattr(main, "AKTUELL", tmp_path / "aktuell")
     cfg = {"bilder_speichern": True, "max_bilder": 1000}
+    monkeypatch.setattr(main, "TAKT_S", 0)
     main.speichern(b"a", {}, "Waschbär", cfg)
     main.speichern(b"b", {}, "Katze ohne Beute", cfg)
     main.speichern(b"c", {}, "Bewegung", cfg, unterordner="bewegung/2026-01-01")

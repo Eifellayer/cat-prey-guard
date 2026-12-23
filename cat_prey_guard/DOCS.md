@@ -29,6 +29,7 @@ Bei jedem Statuswechsel wird das Ereignis `cat_prey_guard_erkennung` ausgelöst.
 ## Rechenlast
 
 - Ein Standbild wird alle paar Sekunden geholt, gerechnet wird aber nur bei Bewegung im Bild (sonst einmal pro Minute).
+- Bei direktem Kamerastrom bestimmt `bilder_pro_sekunde`, wie viele Bilder je Durchgang entstehen. Standard ist 3, auf schnellen Rechnern sind 10 sinnvoll. Ohne Bewegung prüft die App weiterhin nur etwa drei Bilder pro Sekunde auf Bewegung. Bewegungsschwelle, Richtung und Waschbär-Prüfung hängen nicht von der Bildrate ab.
 - Standardmäßig nutzt die Erkennung einen CPU-Kern mit niedriger Priorität.
 - Schlanke Laufzeit (ONNX Runtime, 8-Bit-Modell): rund 250 MB Arbeitsspeicher statt über 1,5 GB mit PyTorch.
 - Die Testseite zeigt Rechenzeit und Systemlast.
@@ -42,7 +43,7 @@ Version 0.1 nutzt ein allgemeines Bild-Text-Modell (CLIP, ohne eigenes Training)
 Ziel ist ein eigener Satz echter Bilder, mit dem die Beuteerkennung später zuverlässig wird. Bis dahin wird nichts gesperrt.
 
 1. Die Kamera zeichnet jeden Durchgang auf. Die App holt sich aus Home Assistant die passende Meldung der Katzenklappe (Option „Meldungen der Klappe“) und schreibt Katze und Richtung laut Chip dazu.
-2. Auf der Testseite unter „Durchgänge prüfen und markieren“ je Durchgang angeben: keine Beute, Maus, Vogel oder sonstige Beute.
+2. Auf der Testseite unter „Durchgänge prüfen und markieren“ je Durchgang angeben: keine Beute, Maus, Vogel oder sonstige Beute. „Alle Bilder zeigen“ öffnet die ganze Serie.
 3. Markierte Durchgänge landen mit allen Bildern und einer `info.json` unter **Medien → cat_prey_guard_training**, je Beuteart ein Ordner. Diese Bilder löscht das Aufräumen nie.
 4. Die Auswertung darunter zeigt, wie gut der Beute-Wert pro Durchgang die markierten Fälle trennt. Daraus ergibt sich, ob und mit welcher Schwelle eine Sperre später sinnvoll wäre.
 

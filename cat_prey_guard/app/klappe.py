@@ -156,7 +156,7 @@ def katze_per_chip(meldungen, von, bis):
 SICHERN_VOR_S = 20
 SICHERN_NACH_S = 10
 # Höchstens so viele Bilder je Meldung sichern.
-SICHERN_MAX_BILDER = 45
+SICHERN_MAX_BILDER = 150
 
 
 def zu_sichern(puffer, meldungen, durchgaenge, jetzt, erledigt):

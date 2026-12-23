@@ -176,20 +176,20 @@ $("leer").onclick=async()=>{const r=await (await fetch("api/hintergrund",{method
 $("leer_weg").onclick=async()=>{await fetch("api/hintergrund_loeschen",{method:"POST"});$("leer_anz").textContent="0 gemerkt";};
 const AKTION={rein:"rein",raus:"raus",reingeschaut:"nur reingeschaut",["wollte raus"]:"wollte raus"};
 const BEUTE=[["keine","keine Beute"],["maus","Maus"],["vogel","Vogel"],["sonstiges","sonstige Beute"]];
-let dgAnzahl=30;
+let dgAnzahl=30; const dgAlle=new Set();
 function auswahl(l,n){if(l.length<=n)return l.map((b,i)=>i);const r=[];for(let i=0;i<n;i++)r.push(Math.round(i*(l.length-1)/(n-1)));return r;}
 function dgHtml(d){
  const k=d.klappe, m=(d.markierung||{}).beute||"";
  const katze=k?`<b>${k.katze||"unbekanntes Tier"}</b> ${AKTION[k.aktion]||k.aktion} (Klappe)`:(k===null?"keine Klappenmeldung":"Klappe: noch offen");
  const l=d.bildliste||[]; let imax=-1,bmax=-1;
  l.forEach((b,i)=>{if(b.beute!=null&&b.katze>=0.5&&b.beute>bmax){bmax=b.beute;imax=i;}});
- const idx=auswahl(l,6); if(imax>=0&&!idx.includes(imax)){idx[idx.length-1]=imax;idx.sort((a,b)=>a-b);}
+ const idx=dgAlle.has(d.zeit)?l.map((b,i)=>i):auswahl(l,12); if(imax>=0&&!idx.includes(imax)){idx[idx.length-1]=imax;idx.sort((a,b)=>a-b);}
  const bilder=idx.map(i=>`<a href="medien/${l[i].bild}" target="_blank"><img loading="lazy" class="${i===imax?"max":""}" src="medien/${l[i].bild}" title="Katze ${pz(l[i].katze)} · Beute ${pz(l[i].beute)}"></a>`).join("");
  const wert=d.beute_wert!=null?`<span class="${d.beute_verdacht?"verdacht":""}">Beute-Wert ${pz(d.beute_wert)}</span>`:"kein Beute-Wert";
  const knoepfe=BEUTE.map(([w,t])=>`<button class="${m===w?"an":""}" data-zeit="${d.zeit}" data-beute="${m===w?"":w}">${t}</button>`).join("");
  return `<div class="dg"><div class="kopf"><span>${d.zeit.replace("T"," ")}</span><span>${katze}</span>
   <span>Kamera: ${d.richtung}</span><span>${wert}</span><span class="hinweis">${l.length} Bilder · ${d.dauer_s} s</span></div>
-  <div class="bilder">${bilder||'<span class="hinweis">keine Bilder mehr vorhanden</span>'}</div>${knoepfe}</div>`;}
+  <div class="bilder">${bilder||'<span class="hinweis">keine Bilder mehr vorhanden</span>'}</div>${l.length>12?`<button data-alle="${d.zeit}">${dgAlle.has(d.zeit)?"weniger Bilder":`alle ${l.length} Bilder zeigen`}</button> `:""}${knoepfe}</div>`;}
 async function durchgaenge(){
  const f=$("dg_filter").value;
  let l=await (await fetch(`api/durchgaenge?bilder=1&anzahl=${f==="alle"?dgAnzahl:2000}`)).json();
@@ -208,7 +208,9 @@ async function durchgaenge(){
   $("auswertung").innerHTML=`<table><tr><td>Schwelle</td><td>Beute erkannt</td><td>Fehlalarme</td></tr>${z}</table>`;
  }
 }
-$("durchgaenge").onclick=async ev=>{const b=ev.target.closest("button[data-zeit]");if(!b)return;
+$("durchgaenge").onclick=async ev=>{const a=ev.target.closest("button[data-alle]");
+ if(a){const z=a.dataset.alle;dgAlle.has(z)?dgAlle.delete(z):dgAlle.add(z);durchgaenge();return;}
+ const b=ev.target.closest("button[data-zeit]");if(!b)return;
  b.disabled=true;
  await fetch("api/durchgang_markieren",{method:"POST",body:JSON.stringify({zeit:b.dataset.zeit,beute:b.dataset.beute})});
  durchgaenge();};

@@ -10,7 +10,7 @@ configuration:
     description: Bei EZVIZ der Verifizierungscode vom Aufkleber.
   bilder_pro_sekunde:
     name: Bilder pro Sekunde
-    description: Wie viele Bilder pro Sekunde aus dem Kamerastrom geholt werden (Standard 3). 0 = nur Schlüsselbilder, sehr sparsam, aber nur alle paar Sekunden ein Bild.
+    description: Wie viele Bilder pro Sekunde aus dem Kamerastrom geholt werden (Standard 3, auf schnellen Rechnern 10). Mehr Bilder werden nur bei Bewegung ausgewertet und gespeichert. 0 = nur Schlüsselbilder, sehr sparsam, aber nur alle paar Sekunden ein Bild.
   nur_schluesselbilder:
     name: (veraltet)
     description: Wird nicht mehr verwendet, siehe Bilder pro Sekunde.

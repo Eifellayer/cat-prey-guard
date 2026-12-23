@@ -111,6 +111,9 @@ TIER_STATUS = KATZEN_STATUS + ("Waschbär",)
 # Ringpuffer der letzten Kamerabilder (Sekunden). Muss länger sein als der Abgleich mit der Klappe
 # plus die Zeit vor der Meldung, damit zu jeder Klappenmeldung noch Bilder da sind.
 PUFFER_S = 150
+# Takt, auf den Bewegungsschwelle, Richtung und Lernen abgestimmt sind (Sekunden). Liefert die Kamera
+# mehr Bilder, werden alle gespeichert und auf Beute geprüft; diese Auswertungen behalten den Takt.
+TAKT_S = 0.28
 
 
 def optionen_roh():
@@ -189,12 +192,14 @@ class Zustand:
         self.letzte_analyse = 0.0
         self.letzter_sensor = 0.0
         self.letzter_status_gesendet = None
-        self.letztes_speichern = 0.0
+        self.letztes_aktuell = 0.0
         self.letzte_bewegung = time.monotonic()
         self.grau = None
         self.umschalt_bis = 0.0
         self.ruhebild = None
         self.dg_punkte = []
+        self.dg_letzter_punkt = 0.0
+        self.sensor_offen = False
         self.dg_ref = None
         self.dg_start = None
         self.dg_katzenbilder = 0
@@ -487,14 +492,23 @@ def bild_holen(cfg, letzte_zeit):
     """Liefert (jpeg_bytes, zeitstempel) oder (None, letzte_zeit), wenn es nichts Neues gibt."""
     if cfg["rtsp_url"]:
         Q.sicherstellen(cfg["rtsp_url"], cfg["rtsp_benutzer"], cfg["rtsp_passwort"], cfg["bilder_pro_sekunde"])
-        roh, zeit = Q.neuestes()
-        if roh is None or zeit == letzte_zeit:
-            return None, letzte_zeit
-        return roh, zeit
+        roh, zeit = Q.naechstes()
+        return (roh, zeit) if roh is not None else (None, letzte_zeit)
     Q.anhalten()
     if not cfg["kamera_entitaet"]:
         return None, letzte_zeit
     return ha.kamerabild(cfg["kamera_entitaet"]), time.monotonic()
+
+
+def vergleichsbild(verlauf, zeit):
+    """Neuestes Bild aus dem Verlauf, das mindestens einen Takt alt ist, sonst das älteste.
+
+    Direkt aufeinanderfolgende Bilder unterscheiden sich bei hoher Bildrate kaum. Der feste Abstand
+    hält die Bewegungsschwelle unabhängig von der Bildrate. Ältere Bilder fallen aus dem Verlauf.
+    """
+    while len(verlauf) > 1 and zeit - verlauf[1][0] >= TAKT_S:
+        verlauf.popleft()
+    return verlauf[0][1] if verlauf else None
 
 
 # Ab dieser Helligkeitsänderung (0–255) gilt ein Bildpunkt als verändert.
@@ -536,18 +550,21 @@ def speichern(bild_bytes, ergebnis, status, cfg, unterordner=None):
     name = jetzt.strftime("%H%M%S_%f")[:-3] + "_" + status.replace(" ", "_").replace("ä", "ae")
     (ordner / f"{name}.jpg").write_bytes(bild_bytes)
     (ordner / f"{name}.json").write_text(json.dumps({"zeit": jetzt.isoformat(), "status": status, **ergebnis}))
-    if unterordner is None and status in TIER_STATUS:
+    # Die Galerie zeigt nur eine begrenzte Zahl Bilder: dort höchstens eins je Takt, damit sie weit zurückreicht.
+    if unterordner is None and status in TIER_STATUS and time.monotonic() - Z.letztes_aktuell >= TAKT_S:
+        Z.letztes_aktuell = time.monotonic()
         aktuell_ablegen(bild_bytes, jetzt, name)
     ZAEHLER["gespeichert"] += 1
-    if ZAEHLER["gespeichert"] % 200 == 1:  # nicht bei jedem Bild das ganze Archiv durchzählen
-        aufraeumen(cfg["max_bilder"])
+    if ZAEHLER["gespeichert"] % 1000 == 1:  # nicht bei jedem Bild das ganze Archiv durchzählen
+        # Im Hintergrund: Bei großem Archiv dauert das Sekunden, in denen sonst Bilder verloren gingen.
+        threading.Thread(target=aufraeumen, args=(cfg["max_bilder"],), daemon=True).start()
     return str((ordner / f"{name}.jpg").relative_to(MEDIEN))
 
 
-ZAEHLER = {"gespeichert": 0}
+ZAEHLER = {"gespeichert": 0, "aktuell": 0}
 # Kopien der neuesten Katzenbilder, damit Bildergalerien mit Höchstzahl immer die jüngsten zeigen.
 AKTUELL = MEDIEN / "aktuell"
-AKTUELL_MAX = 300
+AKTUELL_MAX = 500
 ANDERE_KAMERAS = {"kamera2", "kamera3", "kamera4"} if KAMERA == "1" else set()
 
 
@@ -567,7 +584,8 @@ def aktuell_ablegen(bild_bytes, jetzt, name):
         ziel = AKTUELL / jetzt.strftime("%Y-%m-%d")
         ziel.mkdir(parents=True, exist_ok=True)
         (ziel / f"{name}.jpg").write_bytes(bild_bytes)
-        if ZAEHLER["gespeichert"] % 20 == 0:
+        ZAEHLER["aktuell"] += 1
+        if ZAEHLER["aktuell"] % 20 == 0:
             aktuell_kuerzen()
     except OSError as exc:
         print("Bild für „aktuell“ nicht abgelegt:", exc, flush=True)
@@ -657,6 +675,7 @@ def durchgang_abschliessen(cfg):
     erg = durchgang.auswerten(punkte, cfg["klappe_seite"])
     if erg is None or tierbilder == 0:
         return
+    erg["bilder"] = len(bilder)
     ende = dt.datetime.now()
     # Merkmale bis zur Chipmeldung aufheben; bestätigt die Klappe eine eigene Katze, werden sie gelernt.
     with Z.lock:
@@ -1239,8 +1258,9 @@ def sensoren(status, ergebnis, dauer_ms, bildpfad):
 
 
 def schleife():
-    vorher = None
+    verlauf = collections.deque()
     letzte_zeit = 0.0
+    letzte_pruefung = 0.0
     letzter_dg_sensor = None
     while True:
         cfg = einstellungen()
@@ -1261,17 +1281,23 @@ def schleife():
                 if cfg["rtsp_url"] and Q.status != "verbunden":
                     with Z.lock:
                         Z.status = "Kamera: " + Q.status
-                time.sleep(0.5)
+                if not cfg["rtsp_url"]:
+                    time.sleep(0.5)
                 continue
             letzte_zeit = letzte_zeit_neu
             puffer_anhaengen(roh)
+            # Ohne Bewegung reicht ein Bild je Takt. Das spart Strom, solange niemand da ist.
+            aktiv = bool(Z.dg_punkte) or start - Z.letzte_bewegung < 1
+            if not aktiv and letzte_zeit - letzte_pruefung < TAKT_S:
+                continue
+            letzte_pruefung = letzte_zeit
             bild = Image.open(io.BytesIO(roh))
             bild.load()
             H.ausschnitt_pruefen(cfg["ausschnitt"])
             bild = ausschnitt(bild, cfg["ausschnitt"])
             klein = mini(bild)
-            diff = bewegung(vorher, klein)
-            vorher = klein
+            diff = bewegung(vergleichsbild(verlauf, letzte_zeit), klein)
+            verlauf.append((letzte_zeit, klein))
             with Z.lock:
                 Z.letztes_bild = roh
                 Z.fehler = None
@@ -1288,12 +1314,16 @@ def schleife():
                 Z.letzte_bewegung = jetzt0
             ruhig = jetzt0 - Z.letzte_bewegung
             flaeche = None
+            im_takt = False
             if diff >= cfg["bewegungsschwelle"] and Z.ruhebild is not None:
                 if not Z.dg_punkte:
                     Z.dg_start, Z.dg_ref = dt.datetime.now(), Z.ruhebild
                 punkt = durchgang.lage(klein, Z.dg_ref)
                 flaeche = punkt[0]
-                Z.dg_punkte.append(punkt)
+                if not Z.dg_punkte or letzte_zeit - Z.dg_letzter_punkt >= TAKT_S:
+                    im_takt = True
+                    Z.dg_letzter_punkt = letzte_zeit
+                    Z.dg_punkte.append(punkt)
             elif Z.dg_punkte and ruhig >= DURCHGANG_ENDE_S:
                 durchgang_abschliessen(cfg)
             elif (not Z.dg_punkte and ruhig >= RUHE_FUER_VERGLEICH_S and jetzt0 >= Z.umschalt_bis
@@ -1301,7 +1331,12 @@ def schleife():
                 Z.ruhebild = klein
             faellig = jetzt0 - Z.letzte_analyse > HERZSCHLAG_S
             lernen = ruhig >= RUHE_FUER_LERNEN_S and jetzt0 - H.letztes_lernen > LERNEN_ABSTAND_S
-            if diff < cfg["bewegungsschwelle"] and not faellig and not lernen:
+            # Sitzt das Tier während eines Durchgangs still, sind die Bilder am schärfsten: im Takt weiter auswerten.
+            still = bool(Z.dg_punkte) and jetzt0 - Z.letzte_analyse >= TAKT_S
+            if still and flaeche is None:
+                flaeche = durchgang.lage(klein, Z.dg_ref)[0]
+            nachmelden = Z.sensor_offen and jetzt0 - Z.letzter_sensor >= TAKT_S
+            if diff < cfg["bewegungsschwelle"] and not (faellig or lernen or still or nachmelden):
                 with Z.lock:
                     Z.uebersprungen += 1
             else:
@@ -1328,7 +1363,7 @@ def schleife():
                 if ergebnis.get("waschbaer_umgestuft"):
                     B.umgestuft += 1
                 if Z.dg_punkte:
-                    if status in TIER_STATUS:
+                    if im_takt and status in TIER_STATUS:
                         Z.dg_merkmale.append(merkmal)
                     Z.dg_katzenbilder += status in KATZEN_STATUS
                     Z.dg_tierbilder += status in TIER_STATUS
@@ -1336,21 +1371,22 @@ def schleife():
                 bildpfad = None
                 jetzt = time.monotonic()
                 geaendert = status != Z.letzter_status_gesendet
-                if status != "keine Katze" and (geaendert or jetzt - Z.letztes_speichern > 0.2):
+                if status != "keine Katze":
                     bildpfad = speichern(roh, ergebnis, status, cfg)
-                    Z.letztes_speichern = jetzt
-                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"] and jetzt - Z.letztes_speichern > 0.2
+                elif (cfg["bewegung_sammeln"] and diff >= cfg["bewegungsschwelle"]
                       and (ergebnis.get("hintergrund_aehnlichkeit") or 0) < SAMMELN_MAX_AEHNLICHKEIT):
                     # Sammelmodus: jede Bewegung festhalten, auch wenn keine Katze erkannt wurde.
                     # Daraus entstehen später die Trainingsbilder.
                     bildpfad = speichern(roh, ergebnis, "Bewegung", cfg,
                                          unterordner="bewegung/" + dt.date.today().isoformat())
-                    Z.letztes_speichern = jetzt
-                if Z.dg_punkte:
+                if Z.dg_punkte and (bildpfad or diff >= cfg["bewegungsschwelle"]):
                     Z.dg_bilder.append({"bild": bildpfad, "katze": ergebnis["katze"], "beute": ergebnis["beute"],
                                         "flaeche": ergebnis.get("flaeche")})
-                if status == "Waschbär":
+                if status == "Waschbär" and (im_takt or not Z.dg_punkte or diff < cfg["bewegungsschwelle"]):
                     waschbaer_vormerken(ergebnis, bildpfad)
+                # Statuswechsel höchstens einmal je Takt melden; der letzte Stand wird nachgereicht.
+                Z.sensor_offen = geaendert and jetzt - Z.letzter_sensor < TAKT_S
+                geaendert = geaendert and not Z.sensor_offen
                 if geaendert or jetzt - Z.letzter_sensor > SENSOR_MAX_ALTER_S:
                     sensoren(status, ergebnis, dauer, bildpfad)
                     Z.letzter_sensor = jetzt
@@ -1377,7 +1413,8 @@ def schleife():
             if neu:  # gleiche Meldung nicht alle paar Sekunden wiederholen
                 print("Fehler in der Erkennung:", meldung)
             time.sleep(10 if kamera_fehler else 5)
-        pause = cfg["intervall_sekunden"] if not cfg["rtsp_url"] else 0.3
+        # Beim direkten Kamerastrom gibt die Kamera den Takt vor (Q.naechstes wartet auf das nächste Bild).
+        pause = cfg["intervall_sekunden"] if not cfg["rtsp_url"] else 0
         rest = pause - (time.monotonic() - start)
         if rest > 0:
             time.sleep(rest)

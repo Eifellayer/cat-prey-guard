@@ -7,6 +7,7 @@ Leistung: Standardmäßig dekodiert ffmpeg nur Schlüsselbilder (meist alle 1–
 und verkleinert sie auf 640 Pixel Breite. Das kostet nur wenige Prozent eines CPU-Kerns.
 """
 
+import collections
 import subprocess
 import threading
 import time
@@ -16,6 +17,9 @@ WARTEZEIT_NEUVERBINDUNG = (5, 15, 30, 60)
 # Kommt so lange kein neues Bild (oder immer wieder genau dasselbe), wird die Verbindung neu aufgebaut.
 # Das Kamerabild trägt eine sekündlich wechselnde Uhrzeit; gleiche Bilder heißen: der Strom steht.
 STILLSTAND_S = 30
+# So viele Sekunden an Bildern warten höchstens auf die Auswertung. Kommt sie nicht nach, fallen die
+# ältesten weg, damit die Erkennung nie weit hinter dem Kamerabild herläuft.
+WARTESCHLANGE_S = 2
 
 
 def url_mit_zugang(url, benutzer, passwort):
@@ -36,9 +40,9 @@ def maskiert(url):
 
 class RtspQuelle:
     def __init__(self):
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._schlange = collections.deque(maxlen=2)
         self._bild = None
-        self._zeit = 0.0
         self._neu = 0.0
         self.stillstaende = 0
         self._parameter = None
@@ -55,6 +59,8 @@ class RtspQuelle:
             return
         self.anhalten()
         self._parameter = parameter
+        with self._lock:
+            self._schlange = collections.deque(maxlen=max(2, round(parameter[3] * WARTESCHLANGE_S)))
         self._stopp = threading.Event()
         self._thread = threading.Thread(target=self._lauf, args=(parameter, self._stopp), daemon=True)
         self._thread.start()
@@ -67,9 +73,13 @@ class RtspQuelle:
             self._thread.join(timeout=5)
         self._thread = None
 
-    def neuestes(self):
+    def naechstes(self, wartezeit=0.5):
+        """Ältestes noch nicht abgeholtes Bild als (jpeg, zeit). Wartet höchstens so viele Sekunden,
+        dann (None, None). So geht zwischen zwei Abfragen kein Bild verloren."""
         with self._lock:
-            return self._bild, self._zeit
+            if not self._schlange:
+                self._lock.wait(wartezeit)
+            return self._schlange.popleft() if self._schlange else (None, None)
 
     def bild_alter(self):
         """Sekunden seit dem letzten neuen (nicht gleichen) Bild, None ohne Bild."""
@@ -144,7 +154,8 @@ class RtspQuelle:
                 self._neu = time.monotonic()
                 with self._lock:
                     self._bild = bild
-                    self._zeit = time.monotonic()
+                    self._schlange.append((bild, self._neu))
+                    self._lock.notify()
                 self.status = "verbunden"
                 self.fehler = None
             if len(puffer) > 5_000_000:

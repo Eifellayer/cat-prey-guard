@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- Deutlich mehr Bilder je Durchgang: Jedes Bild der Kamera wird jetzt ausgewertet und gespeichert. Vorher gingen immer wieder einzelne verloren, weil die App zwischen zwei Abfragen zu lange wartete, und mehr als fünf pro Sekunde wurden nie gespeichert.
+- `bilder_pro_sekunde` geht bis 15. Standard bleibt 3, auf schnellen Rechnern sind 10 sinnvoll. Gerechnet wird weiterhin nur bei Bewegung.
+- Sitzt eine Katze während eines Durchgangs still, entstehen weiter Bilder. Diese sind oft am schärfsten und fehlten bisher.
+- Bewegungsschwelle, Richtung, Waschbär-Prüfung und das Lernen der eigenen Katzen hängen nicht mehr von der Bildrate ab.
+- Testseite: zwölf statt sechs Vorschaubilder je Durchgang und ein Knopf für die ganze Serie. Die Galerie „aktuell“ behält 500 statt 300 Bilder.
+- Zu Klappenmeldungen ohne Kamera-Durchgang werden bis zu 150 statt 45 Bilder gesichert.
+- Weiterhin Schattenmodus: An der Klappe wird nichts gesteuert.
+
 ## 0.8.0
 
 - Bestätigte Fänge für die Bildergalerie: Ein Durchgang, der als Maus, Vogel oder sonstige Beute markiert wird, landet mit Titelbild und ganzer Bildserie unter `cat_prey_guard_faenge`. Diese Bilder löscht das Aufräumen nie. Wird die Markierung geändert oder entfernt, passt sich der Ordner an. Bereits markierte Fänge werden beim Start nachgetragen.
