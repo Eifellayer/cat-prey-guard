@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Sperrbefehle erreichen die Klappe auch dann noch, wenn der Router dem ESP32 eine neue IP-Adresse gibt. Bisher schickte die Bridge sie dauerhaft an die zuerst gefundene Adresse, während Statusmeldungen weiter ankamen.
+
 ## 0.1.3
 
 - Richtung jedes Durchgangs wird jetzt aus dem Statusbyte der Platz-Meldung gelesen: rein, raus oder nur hineingeschaut. Bisher wurden Ausgänge oft als „in“ und echte Eingänge als „looked in“ gemeldet.

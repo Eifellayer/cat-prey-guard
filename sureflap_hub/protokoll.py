@@ -92,6 +92,36 @@ def _richtung_aus_status(self, b, k, bisher):
 
 sb.SureFlapBridge._richtung_aus_status = _richtung_aus_status
 
+# Die Bridge merkt sich die erste Adresse des ESP32 für immer. Vergibt der Router eine neue, kommen
+# Statusmeldungen weiter an, Sperrbefehle gehen aber ins Leere. Deshalb folgt sie hier dem Absender,
+# sobald die bisherige Adresse still ist und die neue sich mehrfach gemeldet hat.
+ADRESSE_STILL_SEK = 30
+ADRESSE_MELDUNGEN = 3
+_note_esp_ip_original = sb.SureFlapBridge.note_esp_ip
+
+
+def note_esp_ip(self, src_ip):
+    jetzt = time.monotonic()
+    if not src_ip or not self.esp_ip or src_ip == self.esp_ip:
+        self._esp_zuletzt = jetzt
+        self._esp_neu = None
+        _note_esp_ip_original(self, src_ip)
+        return
+    if getattr(self, "_esp_zuletzt", None) is None:
+        self._esp_zuletzt = jetzt  # nach dem Start der bekannten Adresse erst Zeit geben
+    ip, anzahl = getattr(self, "_esp_neu", None) or (src_ip, 0)
+    self._esp_neu = (src_ip, anzahl + 1 if ip == src_ip else 1)
+    if self._esp_neu[1] < ADRESSE_MELDUNGEN or jetzt - self._esp_zuletzt < ADRESSE_STILL_SEK:
+        return
+    self.log(f"ESP32 hat eine neue Adresse: {self.esp_ip} -> {src_ip}")
+    self.esp_ip = ""
+    self._esp_zuletzt = jetzt
+    self._esp_neu = None
+    _note_esp_ip_original(self, src_ip)  # speichert die Adresse und schickt den Schlüssel erneut
+
+
+sb.SureFlapBridge.note_esp_ip = note_esp_ip
+
 
 def _klartext(b, k):
     """Entschlüsselte Bytes als Hex, unbekannte Schlüsselstellen als '..'."""
